@@ -64,7 +64,7 @@ def diffusion_problem(mesh: dfx.mesh.Mesh, k: int, D_value: float):
     hf = ufl.CellDiameter(domain=mesh)
     n  = ufl.FacetNormal(domain=mesh)
 
-    # SIPG penalty parameter 
+    # SIPG penalty parameter
     alpha = dfx.fem.Constant(mesh, dfx.default_scalar_type(25.0))
 
     # Set Dirichlet BC on sub-volume
@@ -76,7 +76,7 @@ def diffusion_problem(mesh: dfx.mesh.Mesh, k: int, D_value: float):
     bc_func.x.array[:] = photoconversion_curve(t)
     bc = dfx.fem.dirichletbc(bc_func, ROI1_dofs)
     bcs = [bc]
-    
+
     # The variational problem
     # Bilinear form
     a0 = c * w / deltaT * dx
@@ -103,7 +103,7 @@ def diffusion_problem(mesh: dfx.mesh.Mesh, k: int, D_value: float):
 
     # Create and configure linear solver
     solver_options = {'ksp_type' : 'preonly',
-                      'pc_type'  : 'lu', 
+                      'pc_type'  : 'lu',
                       'factor_solver_type' : 'mumps'
     }
     solver = PETSc.KSP().create(comm)
@@ -171,7 +171,7 @@ if __name__=='__main__':
     ''' Solve the diffusion problem on the original mesh. '''
     with dfx.io.XDMFFile(MPI.COMM_WORLD, '../geometries/standard/original_ventricles.xdmf', 'r') as xdmf:
         mesh = xdmf.read_mesh()
-        
+
     c_h_, c_h = diffusion_problem(mesh, 1, 2e-6)
     with dfx.io.VTXWriter(mesh.comm, '../output/diffusion.bp', [c_h_, c_h], engine='BP4') as vtx:
         vtx.write(0)

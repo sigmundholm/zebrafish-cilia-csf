@@ -52,7 +52,7 @@ grids = []
 m = 0 # grid index
 
 for j in range(len(record_periods)):
-    for i in [1, 2, 3]:    
+    for i in [1, 2, 3]:
         if   i==1: W = W1
         elif i==2: W = W2
         elif i==3: W = W3

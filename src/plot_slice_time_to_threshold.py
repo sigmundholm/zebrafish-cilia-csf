@@ -66,7 +66,7 @@ if plot_point_cloud:
     scalars = grid.slice(normal=[0, -1, 0]).point_data['t_hat']  # Extract values
 
     point_cloud = pv.PolyData(points)
-    point_cloud['t_hat'] = scalars 
+    point_cloud['t_hat'] = scalars
     plotter.add_mesh(point_cloud, point_size=5, render_points_as_spheres=True, cmap=cmap, clim=[0, 800], show_scalar_bar=False)
 else:
     plotter.add_mesh(grid.slice(normal=[0, -1, 0]), cmap=cmap, clim=[0, 800], show_scalar_bar=False)

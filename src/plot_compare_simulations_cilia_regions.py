@@ -39,7 +39,7 @@ with open(f'../output/transport/mesh={mesh_version}_model={model_version}_molecu
 with open(f'../output/transport/mesh={mesh_version}_model={model_version}_molecule={molecule}_ciliaScenario={cilia_scenarios[3]}_dt={dt:.4g}/data/c_hats.npy', 'rb') as file: c_bar_anterior = np.load(file)
 
 # Divide the total concentrations in the ROIs by the volume of the respective ROI
-for i in ROI_tags: 
+for i in ROI_tags:
     c_bar_original[:, i-1] /= volumes[i-1]
     c_bar_dorsal[:, i-1]   /= volumes[i-1]
     c_bar_ventral[:, i-1]  /= volumes[i-1]
@@ -59,7 +59,7 @@ t_hats_ventral = np.array([0]*len(ROI_tags), dtype=np.float64)
 t_hats_anterior = np.array([0]*len(ROI_tags), dtype=np.float64)
 
 # define the first time-instant where c_threshold is exceeded
-# as the "time to reach threshold" 
+# as the "time to reach threshold"
 for i in range(len(t_hats_original)):
     # Set threshold value to be used to calculate "time to threshold"
     if i<4:
@@ -95,7 +95,7 @@ for row_idx in range(ax_c.shape[0]):
     for col_idx in range(ax_c.shape[1]):
         tag = ROI_tags[idx]
         ca_c = ax_c[row_idx, col_idx]
-        
+
         ca_c.plot(times, c_bar_original[:, idx], color=colors[0], label='Original', linewidth=lw)
         ca_c.plot(times, c_bar_dorsal[:, idx]  , color=colors[1], linestyle='--', marker='o', markevery=2000, label=r'Dorsal paralyzed', linewidth=lw, markersize=msize)
         ca_c.plot(times, c_bar_ventral[:, idx] , color=colors[2], linestyle='--', marker='^', markevery=2000, label=r'Ventral paralyzed', linewidth=lw, markersize=msize)
@@ -105,10 +105,10 @@ for row_idx in range(ax_c.shape[0]):
         ca_c.set_xticks([0, 250, 500, 750])
         ca_c.tick_params(labelsize=30)
 
-        if col_idx==0: ca_c.set_ylabel(r"Mean conc. $\overline{c}$ [-]", fontsize=32)  
+        if col_idx==0: ca_c.set_ylabel(r"Mean conc. $\overline{c}$ [-]", fontsize=32)
         if row_idx==(ax_c.shape[0]-1): ca_c.set_xlabel("Time [s]", fontsize=35, labelpad=25)
         if idx==0: ca_c.legend(loc='lower right', fontsize=22, frameon=True, fancybox=False, edgecolor='k')
-        
+
         idx += 1
 
 # Set tight layout and show (and optionally save)

@@ -41,12 +41,12 @@ for i in [0, 1, 2, 3, 4]:
     mesh_input_filename = f'../geometries/ventricles/ventricles_{i}.xdmf'
     with dfx.io.XDMFFile(comm, mesh_input_filename, "r") as xdmf:
         mesh = xdmf.read_mesh()
-    
+
     mt, ROI_tags = create_ventricle_volumes_meshtags(mesh)
     dx = ufl.Measure('dx', domain=mesh, subdomain_data=mt)
     volumes = [comm.allreduce(dfx.fem.assemble_scalar(dfx.fem.form(1*dx(tag))), op=MPI.SUM) for tag in ROI_tags]
     volumes[3] += volumes[2]+volumes[1]+volumes[0] # Add ROI 1, 2, 3 volumes to ROI 4 volume
-    
+
     if i==0: final_c_vals_ref0 = []
     final_c_vals_refX = []
 
@@ -70,8 +70,8 @@ for i in [0, 1, 2, 3, 4]:
 
         # Find time to threshold
         # define the first time-instant where c_threshold is exceeded
-        # as the "time to reach threshold" 
-    
+        # as the "time to reach threshold"
+
         if roi_idx+1 in [1, 2, 3, 4]:
             c_threshold = c_threshold1
         else:
@@ -81,7 +81,7 @@ for i in [0, 1, 2, 3, 4]:
         t_hat_arr[roi_idx] = t_hat
     t_hat_arr *= dt
     t_hat_df[i] = t_hat_arr # per refinement
-    
+
     if i>0:
         print(f"Percentage diff rel to ref0 final ROI c: {(np.array(final_c_vals_refX)/np.array(final_c_vals_ref0)-1)*100}")
         final_c_vals_refX = []
@@ -107,7 +107,7 @@ ax1.set_ylabel(r"Mean concentration $\overline{c}$ [-]", fontsize=30, labelpad=2
 ax1.tick_params(labelsize=30)
 ax1.spines['right'].set_visible(False)
 ax1.spines['top'].set_visible(False)
-leg = ax1.legend(labels=['ROI 1', '2', '3', '4', '5', '6'], 
+leg = ax1.legend(labels=['ROI 1', '2', '3', '4', '5', '6'],
                 loc='upper left',
                 fontsize=25,
                 frameon=True,

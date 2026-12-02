@@ -63,7 +63,7 @@ lw = 8 # linewidth
 transport_data_filename = '../output/transport/mesh=original_model=C_molecule=D3_ciliaScenario=all_cilia_dt=0.02252/data/c_hats.npy'
 
 # Load transport data: c_bars = the total concentration in each ROI
-with open(transport_data_filename, "rb") as file: c_bars = np.load(file) 
+with open(transport_data_filename, "rb") as file: c_bars = np.load(file)
 
 # Scale the total concentrations in the ROIs by the volume of the respective ROI
 for i in ROI_tags: c_bars[:, i-1] /= volumes[i-1]
