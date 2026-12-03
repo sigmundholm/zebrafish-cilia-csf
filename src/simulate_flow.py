@@ -228,11 +228,11 @@ class FlowSolver:
         print(f"Divergence L2 norm: {div_u_L2:.2e}")
 
         if self.model_version in ["A", "C"]:
-            n  = ufl.FacetNormal(self.mesh) # The facet normal of the mesh
-            dorsal_force    = self.calculate_tangential_force(self.tangent_traction_dorsal(n), MIDDLE_DORSAL_CILIA)
-            ventral_force   = self.calculate_tangential_force(self.tangent_traction_ventral(n), MIDDLE_VENTRAL_CILIA)
-            anterior1_force = self.calculate_tangential_force(self.tangent_traction_anterior1(n), ANTERIOR_CILIA1)
-            anterior2_force = self.calculate_tangential_force(self.tangent_traction_anterior2(n), ANTERIOR_CILIA2)
+            # n  = ufl.FacetNormal(self.mesh) # The facet normal of the mesh
+            dorsal_force    = self.calculate_tangential_force(self.tangent_traction_dorsal, MIDDLE_DORSAL_CILIA)
+            ventral_force   = self.calculate_tangential_force(self.tangent_traction_ventral, MIDDLE_VENTRAL_CILIA)
+            anterior1_force = self.calculate_tangential_force(self.tangent_traction_anterior1, ANTERIOR_CILIA1)
+            anterior2_force = self.calculate_tangential_force(self.tangent_traction_anterior2, ANTERIOR_CILIA2)
 
             anterior_force = anterior1_force+anterior2_force
             print("Tangential cilia forces:")
@@ -613,9 +613,9 @@ if __name__ == "__main__":
     T  = 1*period # Simulation end time [s]
     period_partition = 20
     dt = period / period_partition # Timestep size [s]
-    write_output = False # Write velocity field to VTX file if True
-    write_checkpoint = False # Write velocity field checkpoints to adios4dolfinx file if True
-    post_process = False # Check divergence error and calculate forces
+    write_output = True # Write velocity field to VTX file if True
+    write_checkpoint = True # Write velocity field checkpoints to adios4dolfinx file if True
+    post_process = True # Check divergence error and calculate forces
 
     # Set mesh version from input
     mesh_version_input = int(argv[1])
