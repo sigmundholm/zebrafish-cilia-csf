@@ -135,6 +135,7 @@ class TransportSolver:
         self.mesh = a4d.read_mesh(comm=self.comm, filename=data_fname, engine="BP4", ghost_mode=self.ghost_mode)
         self.ft   = a4d.read_meshtags(filename=data_fname, mesh=self.mesh, meshtag_name="ft")
         print(f"Total # of cells in mesh: {self.mesh.topology.index_map(self.mesh.topology.dim).size_global}")
+        print(f" - mesh degree: {self.mesh.geometry.cmap.degree}")
 
         # Temporal parameters
         self.T  = T # Final simulation time
@@ -603,10 +604,10 @@ if __name__ == "__main__":
 
     model_version = "C"
     write_data = False # Write ROI mean concentrations as numpy data
-    write_output_vtx = False # Write VTX output file
+    write_output_vtx = True # Write VTX output file
     write_output_xdmf = False # Write XDMF output file
-    write_checkpoint  = False # Write DOLFINx fem function concentration checkpoints
-    write_snapshot_checkpoint = False # Write checkpoints at specific periods defined in class
+    write_checkpoint  = True # Write DOLFINx fem function concentration checkpoints
+    write_snapshot_checkpoint = True # Write checkpoints at specific periods defined in class
     use_direct_solver = False # Use a direct or iterative solver
     k = 2 # DG element polynomial degree
 
@@ -655,7 +656,7 @@ if __name__ == "__main__":
     # Temporal parameters
     f = 2.22         # Cardiac frequency [Hz]
     period = 1 / f   # Cardiac period [s]
-    T  = 1900*period # Simulation end time
+    T  = 10*period # Simulation end time (1900 periods before)
     period_partition = 20
     dt = period / period_partition # Timestep size [s]
     print("Transport simulation information:")
