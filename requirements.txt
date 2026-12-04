@@ -1,5 +1,5 @@
 
-adios4dolfinx
+io4dolfinx
 numpy
 matplotlib
 pyvista
