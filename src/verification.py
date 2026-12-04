@@ -106,7 +106,7 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
     L += inner(Tangent(v, n), tangent_traction(n)) * ds
 
     u_bc = dfx.fem.Function(V)
-    u_bc_expr = dfx.fem.Expression(vel, V.element.interpolation_points())
+    u_bc_expr = dfx.fem.Expression(vel, V.element.interpolation_points)
     u_bc.interpolate(u_bc_expr)
 
     msh.topology.create_connectivity(msh.topology.dim-1, msh.topology.dim)
@@ -133,7 +133,7 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
 
     u_ex = u_bc
     p_ex = dfx.fem.Function(Q)
-    p_ex_expr = dfx.fem.Expression(pres, Q.element.interpolation_points())
+    p_ex_expr = dfx.fem.Expression(pres, Q.element.interpolation_points)
     p_ex.interpolate(p_ex_expr)
 
     # Preconditioner

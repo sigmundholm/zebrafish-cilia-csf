@@ -49,7 +49,7 @@ def facet_vector_approximation(V: dfx.fem.FunctionSpace,
             other parameter values, except for `scalar_type` which is determined by
             DOLFINx.
 """
-    
+
     if not V.element.basix_element.discontinuous:
         raise RuntimeError("Discontinuous elements are required for a proper representation of the facet vectors.")
     jit_options = jit_options if jit_options is not None else {}
@@ -66,8 +66,8 @@ def facet_vector_approximation(V: dfx.fem.FunctionSpace,
         dS = ufl.dS(domain=V.mesh) if mt is None else ufl.dS(domain=V.mesh, subdomain_data=mt, subdomain_id=mt_id)
     else:
         # Create exterior facet integral measure
-        ds = ufl.ds(domain=V.mesh) if mt is None else ufl.ds(domain=V.mesh, subdomain_data=mt, subdomain_id=mt_id) 
-    
+        ds = ufl.ds(domain=V.mesh) if mt is None else ufl.ds(domain=V.mesh, subdomain_data=mt, subdomain_id=mt_id)
+
     # If tangent==True, the right-hand side of the problem should be a tangential projection of the facet normal vector.
     if tangent:
         if V.mesh.geometry.dim == 1:
@@ -105,7 +105,7 @@ def facet_vector_approximation(V: dfx.fem.FunctionSpace,
     if interior:
         local_val = dfx.fem.form((ufl.dot(ones, v('+')) + ufl.dot(ones, v('-')))*dS)
     else:
-        local_val = dfx.fem.form(ufl.dot(ones, ufl.TestFunction(V))*ds) 
+        local_val = dfx.fem.form(ufl.dot(ones, ufl.TestFunction(V))*ds)
     local_vec = dfx.fem.assemble_vector(local_val)
 
     # For the dofs that do not lie on the boundary of the mesh the assembled vector has value zero.
@@ -170,7 +170,7 @@ def facet_vector_approximation(V: dfx.fem.FunctionSpace,
     elif V.mesh.geometry.dim == 3:
         nh_norm_vec = ufl.as_vector((nh[0]/nh_norm, nh[1]/nh_norm, nh[2]/nh_norm))
 
-    nh_normalized = dfx.fem.Expression(nh_norm_vec, V.element.interpolation_points())
+    nh_normalized = dfx.fem.Expression(nh_norm_vec, V.element.interpolation_points)
     n_out = dfx.fem.Function(V)
     n_out.interpolate(nh_normalized)
 
@@ -194,7 +194,7 @@ if __name__ == '__main__':
         mesh = dfx.mesh.create_unit_cube(MPI.COMM_WORLD, nx=8, ny=8, nz=8, ghost_mode=dfx.mesh.GhostMode.shared_facet)
     else:
         raise NotImplementedError("Set dim equal to 2 or 3.")
-    
+
     if all_facets:
         # Compute normals/tangents for the whole boundary of the mesh.
         # Initialize None type meshtags and meshtag id.
@@ -223,7 +223,7 @@ if __name__ == '__main__':
         # Create necessary topological entities of the mesh
         mesh.topology.create_entities(mesh.topology.dim-1)
         mesh.topology.create_connectivity(mesh.topology.dim-1, mesh.topology.dim)
-        
+
         # Create an array facet_marker which contains the facet marker value for all facets in the mesh.
         facet_dim = mesh.topology.dim-1 # Topological dimension of facets
         num_facets   = mesh.topology.index_map(facet_dim).size_local + mesh.topology.index_map(facet_dim).num_ghosts # Total number of facets in mesh
@@ -234,7 +234,7 @@ if __name__ == '__main__':
         facet_marker[subset_facets] = SUBSET # Fill facet marker array with the value SUBSET
         facet_tags = dfx.mesh.meshtags(mesh, facet_dim, np.arange(num_facets, dtype=np.int32), facet_marker) # Create facet meshtags
         ft_id = SUBSET # Set the meshtags id for which we will approximate the facet vectors
-    
+
     # Create a DG1 space for the facet vectors to be approximated.
     DG1 = element(family='Discontinuous Lagrange', cell=mesh.basix_cell(), degree=1, shape=(mesh.geometry.dim,))
     space = dfx.fem.FunctionSpace(mesh=mesh, element=DG1)

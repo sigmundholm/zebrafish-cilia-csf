@@ -204,7 +204,7 @@ class FlowSolver:
 
         # Calculate the minimum and maximum values of the normal velocity component on the mesh boundary
         DG0 = dfx.fem.functionspace(self.mesh, element("DG", self.mesh.basix_cell(), 0))
-        div_u_expr = dfx.fem.Expression(div(self.uh_out), DG0.element.interpolation_points()) # The velocity component normal to the boundary
+        div_u_expr = dfx.fem.Expression(div(self.uh_out), DG0.element.interpolation_points) # The velocity component normal to the boundary
         div_u = dfx.fem.Function(DG0)
         div_u.interpolate(div_u_expr)
         div_u_min = div_u.x.array[np.invert(np.isnan(div_u.x.array))].min()
