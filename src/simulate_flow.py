@@ -3,7 +3,7 @@ import time
 
 import numpy         as np
 import dolfinx       as dfx
-import adios4dolfinx as a4d
+import io4dolfinx as a4d
 
 from sys       import argv
 from ufl       import div, dot, inner, sym, grad, avg
@@ -11,12 +11,15 @@ from mpi4py    import MPI
 from pathlib   import Path
 from petsc4py  import PETSc
 from basix.ufl import element, mixed_element
-from dolfinx.fem.petsc import assemble_matrix, _assemble_vector_vec, set_bc, apply_lifting, create_vector
+from dolfinx.fem.petsc import assemble_matrix, assemble_vector, set_bc, apply_lifting, create_vector
 
 from utilities.mesh                 import mark_facets
 from utilities.forcing_expressions  import OscillatoryPressure
 
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
+
 print = PETSc.Sys.Print
+
 
 # Set compiler options for runtime optimization
 cache_dir = f"{str(Path.cwd())}/.cache"
@@ -120,7 +123,7 @@ class FlowSolver:
             Write velocity to VTX file if True.
 
         write_checkpoint : bool
-            Write velocity to adios4dolfinx checkpoint file if True.
+            Write velocity to io4dolfinx checkpoint file if True.
 
         use_direct_solver : bool
             Use a direct solver if True, else use an iterative solver.
@@ -174,7 +177,7 @@ class FlowSolver:
         """ Assemble the right-hand side vector of the linear system. """
 
         with self.b.localForm() as loc: loc.set(0) # Zero-out previous entries
-        _assemble_vector_vec(self.b, self.L_cpp) # Assemble the vector
+        assemble_vector(self.b, self.L_cpp) # Assemble the vector
         apply_lifting(self.b, [self.a_cpp], bcs=[self.bcs]) # Apply lifting of boundary conditions
         self.b.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE) # Ghost update, receive
         set_bc(self.b, bcs=self.bcs) # Set the boundary conditions in the vector
@@ -204,7 +207,7 @@ class FlowSolver:
 
         # Calculate the minimum and maximum values of the normal velocity component on the mesh boundary
         DG0 = dfx.fem.functionspace(self.mesh, element("DG", self.mesh.basix_cell(), 0))
-        div_u_expr = dfx.fem.Expression(div(self.uh_out), DG0.element.interpolation_points()) # The velocity component normal to the boundary
+        div_u_expr = dfx.fem.Expression(div(self.uh_out), DG0.element.interpolation_points) # The velocity component normal to the boundary
         div_u = dfx.fem.Function(DG0)
         div_u.interpolate(div_u_expr)
         div_u_min = div_u.x.array[np.invert(np.isnan(div_u.x.array))].min()
@@ -387,7 +390,7 @@ class FlowSolver:
         # Assemble system matrix and create RHS vector
         A = assemble_matrix(self.a_cpp, self.bcs)
         A.assemble()
-        self.b = create_vector(self.L_cpp)
+        self.b = create_vector(W)
 
         #------------------------------------#
         #------------SOLVER SETUP------------#
@@ -483,13 +486,13 @@ class FlowSolver:
 
             print(f"Writing output to: {self.u_out_str}")
 
-        if self.write_checkpoint: # Write velocity checkpoints to adios4dolfinx file
+        if self.write_checkpoint: # Write velocity checkpoints to io4dolfinx file
             self.checkpoint_fname = f"../output/flow/checkpoints/velocity_mesh={self.mesh_version}_model={self.model_version}_ciliaScenario={self.cilia_strings[self.cilia_scenario]}_dt={self.dt:.4g}"
 
             # Write mesh and initial velocity field to the checkpoint file
-            a4d.write_mesh(filename=self.checkpoint_fname, mesh=self.mesh, engine="BP4")
-            a4d.write_meshtags(filename=self.checkpoint_fname, mesh=self.mesh, meshtags=self.ft, meshtag_name="ft")
-            a4d.write_function(filename=self.checkpoint_fname, u=self.uh_out, engine="BP4", time=self.write_time)
+            a4d.write_mesh(filename=self.checkpoint_fname, mesh=self.mesh, **IO)
+            a4d.write_meshtags(filename=self.checkpoint_fname, mesh=self.mesh, meshtags=self.ft, meshtag_name="ft", **IO)
+            a4d.write_function(filename=self.checkpoint_fname, u=self.uh_out, **IO, time=self.write_time)
 
             print(f"Writing checkpoints to {self.checkpoint_fname}")
 
@@ -515,7 +518,7 @@ class FlowSolver:
 
             # Write output
             if self.write_output: self.vtx_u.write(t=0)
-            if self.write_checkpoint: a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, engine="BP4")
+            if self.write_checkpoint: a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, **IO)
 
             # Calculate maximum velocity magnitude
             u1 = self.uh_out.sub(0).collapse().x.array
@@ -569,7 +572,7 @@ class FlowSolver:
                 if self.write_output: self.vtx_u.write(t=t)
                 if self.write_checkpoint:
                     self.write_time += 1 # Increment checkpoint time index
-                    a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, engine="BP4", time=self.write_time)
+                    a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, **IO, time=self.write_time)
 
                 # Calculate maximum velocity magnitude
                 uh = self.uh_out
@@ -614,7 +617,7 @@ if __name__ == "__main__":
     period_partition = 20
     dt = period / period_partition # Timestep size [s]
     write_output = True # Write velocity field to VTX file if True
-    write_checkpoint = True # Write velocity field checkpoints to adios4dolfinx file if True
+    write_checkpoint = True # Write velocity field checkpoints to io4dolfinx file if True
     post_process = True # Check divergence error and calculate forces
 
     # Set mesh version from input

@@ -99,7 +99,7 @@ def diffusion_problem(mesh: dfx.mesh.Mesh, k: int, D_value: float):
     # Assemble matrix and create RHS vector
     A = assemble_matrix(a_cpp, bcs=bcs)
     A.assemble()
-    b = create_vector(L_cpp)
+    b = create_vector(W)
 
     # Create and configure linear solver
     solver_options = {'ksp_type' : 'preonly',

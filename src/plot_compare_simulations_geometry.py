@@ -3,11 +3,13 @@ import ufl
 import numpy   as np
 import pandas  as pd
 import dolfinx as dfx
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 import matplotlib.pyplot as plt
 
 from mpi4py       import MPI
 from utilities.mesh import create_ventricle_volumes_meshtags
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 """
 Plot and compare results for the original ventricles mesh and the (more) shrunk ventricles mesh. The original ventricles mesh
@@ -50,11 +52,11 @@ mesh2_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions
 mesh3_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions[2]}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
 mesh4_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions[3]}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
 mesh5_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions[4]}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
-mesh1 = a4d.read_mesh(comm=comm, filename=mesh1_input_filename, engine="BP4", ghost_mode=gm)
-mesh2 = a4d.read_mesh(comm=comm, filename=mesh2_input_filename, engine="BP4", ghost_mode=gm)
-mesh3 = a4d.read_mesh(comm=comm, filename=mesh3_input_filename, engine="BP4", ghost_mode=gm)
-mesh4 = a4d.read_mesh(comm=comm, filename=mesh4_input_filename, engine="BP4", ghost_mode=gm)
-mesh5 = a4d.read_mesh(comm=comm, filename=mesh5_input_filename, engine="BP4", ghost_mode=gm)
+mesh1 = a4d.read_mesh(comm=comm, filename=mesh1_input_filename, **IO, ghost_mode=gm)
+mesh2 = a4d.read_mesh(comm=comm, filename=mesh2_input_filename, **IO, ghost_mode=gm)
+mesh3 = a4d.read_mesh(comm=comm, filename=mesh3_input_filename, **IO, ghost_mode=gm)
+mesh4 = a4d.read_mesh(comm=comm, filename=mesh4_input_filename, **IO, ghost_mode=gm)
+mesh5 = a4d.read_mesh(comm=comm, filename=mesh5_input_filename, **IO, ghost_mode=gm)
 
 #-----------------------------------------------------#
 #----- Create meshtags and calculate ROI volumes -----#

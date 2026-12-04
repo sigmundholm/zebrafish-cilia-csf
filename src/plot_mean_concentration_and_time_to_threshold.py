@@ -4,12 +4,14 @@ import numpy   as np
 import pandas  as pd
 import dolfinx as dfx
 import colormaps as cm
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 import matplotlib.pyplot as plt
 
 from mpi4py       import MPI
 from scipy.io     import loadmat
 from utilities.mesh import create_ventricle_volumes_meshtags
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 # Set matplotlib properties
 plt.rcParams.update({
@@ -49,7 +51,7 @@ output_dir = f'../output/illustrations/'
 
 # Read mesh
 mesh_input_filename = flow_dir+f'velocity_mesh={mesh_version}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
-mesh = a4d.read_mesh(comm=comm, filename=mesh_input_filename, engine='BP4', ghost_mode=gm)
+mesh = a4d.read_mesh(comm=comm, filename=mesh_input_filename, **IO, ghost_mode=gm)
 
 # Create meshtags and calculate ROI volumes
 mt, ROI_tags = create_ventricle_volumes_meshtags(mesh)

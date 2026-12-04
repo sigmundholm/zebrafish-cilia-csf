@@ -3,11 +3,13 @@ import vtk # Needed for pyvista
 import numpy   as np
 import pyvista as pv
 import dolfinx as dfx
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 import matplotlib.pyplot as plt
 
 from mpi4py    import MPI
 from basix.ufl import element
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 """ Visualize time-to-threshold for a slice of the geometry. """
 
@@ -21,7 +23,7 @@ mesh_version = 'original'
 f = 2.22
 dt = 1/f/20
 input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_version}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
-mesh = a4d.read_mesh(comm=comm, filename=input_filename, engine="BP4", ghost_mode=gm)
+mesh = a4d.read_mesh(comm=comm, filename=input_filename, **IO, ghost_mode=gm)
 
 # Get mesh properties
 x_geo = mesh.geometry.x
@@ -44,7 +46,7 @@ grid = pv.UnstructuredGrid(cells, types, x)
 # Load time to threshold function values
 t_hat = dfx.fem.Function(W)
 input_filename = f'../output/transport/mesh={mesh_version}_model={model_version}_molecule={molecule}_ciliaScenario={cilia_scenario}_dt={dt:.4g}/t_hat/'
-a4d.read_function(u=t_hat, filename=input_filename, engine="BP4", time=0, name='t_hat')
+a4d.read_function(u=t_hat, filename=input_filename, **IO, time=0, name='t_hat')
 grid.point_data['t_hat'] = t_hat.x.array.real
 grid.set_active_scalars('t_hat')
 grid = grid.threshold(0.0) # Remove all points with values below zero (points that never reached the threshold)

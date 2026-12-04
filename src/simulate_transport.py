@@ -4,14 +4,15 @@ from utilities.mesh          import create_ventricle_volumes_meshtags
 
 import os
 import time
-import adios2
-import adios4dolfinx as a4d
+import io4dolfinx as a4d
 
 from ufl       import avg, jump
 from sys       import argv
 from pathlib   import Path
 from basix.ufl import element
 from dolfinx.fem.petsc import assemble_matrix, assemble_vector, create_matrix, create_vector, set_bc, apply_lifting
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 """ Solve an advection-diffusion equation, using a discontinuous Galerkin finite
 element method, on a computational mesh of zebrafish brain ventricles.
@@ -109,7 +110,7 @@ class TransportSolver:
             Write concentration to XDMF file if True.
 
         write_checkpoint : bool
-            Write concentration to adios4dolfinx checkpoint file if True.
+            Write concentration to io4dolfinx checkpoint file if True.
 
         write_snapshot_checkpoint : bool
             Write concentration snapshots at times equal to record_periods if True.
@@ -132,10 +133,10 @@ class TransportSolver:
         self.element_degree = element_degree
 
         # Read mesh and meshtags from velocity data file
-        self.mesh = a4d.read_mesh(comm=self.comm, filename=data_fname, engine="BP4", ghost_mode=self.ghost_mode)
-        self.ft   = a4d.read_meshtags(filename=data_fname, mesh=self.mesh, meshtag_name="ft")
+        self.mesh = a4d.read_mesh(comm=self.comm, filename=data_fname, **IO, ghost_mode=self.ghost_mode)
+        self.ft   = a4d.read_meshtags(filename=data_fname, mesh=self.mesh, meshtag_name="ft", **IO)
         print(f"Total # of cells in mesh: {self.mesh.topology.index_map(self.mesh.topology.dim).size_global}")
-        print(f" - mesh degree: {self.mesh.geometry.cmap.degree}")
+        print(f" - mesh degree: {self.mesh.geometry.cmaps[0].degree}")
 
         # Temporal parameters
         self.T  = T # Final simulation time
@@ -274,7 +275,7 @@ class TransportSolver:
         self.u_ = dfx.fem.Function(V) # Velocity at previous timestep
 
         # Read velocity data
-        a4d.read_function(u=self.u, filename=self.data_fname, engine="BP4")
+        a4d.read_function(u=self.u, filename=self.data_fname, **IO)
 
         # Piecewise (discontinuous) linear lagrange elements for concentration
         DG = element("DG", self.mesh.basix_cell(), self.element_degree)
@@ -311,7 +312,7 @@ class TransportSolver:
 
         # Create RHS vector
         self.A = create_matrix(self.a_cpp)
-        self.b = create_vector(self.L_cpp)
+        self.b = create_vector(self.W)
 
         # Setup solver
         self.setup_preconditioner()
@@ -337,7 +338,7 @@ class TransportSolver:
         if self.write_checkpoint:
             # Intialize output file for checkpoints of the concentration
             self.checkpoint_filename = self.output_dir + "checkpoints/concentration/"
-            a4d.write_mesh(mesh=self.mesh, filename=self.checkpoint_filename)
+            a4d.write_mesh(mesh=self.mesh, filename=self.checkpoint_filename, **IO)
             print(f"Writing concentration checkpoints to: {self.checkpoint_filename}\n")
 
         if self.write_data:
@@ -371,7 +372,7 @@ class TransportSolver:
         if self.write_snapshot_checkpoint:
             self.snapshot_times = self.record_periods*self.period
             self.snapshot_filename = self.output_dir + "checkpoints/concentration_snapshots/"
-            a4d.write_mesh(mesh=self.mesh, filename=self.snapshot_filename)
+            a4d.write_mesh(mesh=self.mesh, filename=self.snapshot_filename, **IO)
             print(f"Writing concentration snapshots to: {self.snapshot_filename}")
             print(f"Writing the snapshots at times: {self.snapshot_times}\n")
 
@@ -426,7 +427,7 @@ class TransportSolver:
             # This is done before the solution loop
             # because the velocity field is a
             # steady-state solution for this model version
-            a4d.read_function(u=self.u, filename=self.data_fname, engine="BP4", time=1)
+            a4d.read_function(u=self.u, filename=self.data_fname, **IO, time=1)
 
             for i in range(self.num_timesteps):
 
@@ -474,7 +475,7 @@ class TransportSolver:
                 # Write checkpoints
                 if self.write_checkpoint:
                     self.write_time += 1
-                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time)
+                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time, **IO)
 
                 if self.write_data:
                     # Calculate mean concentrations and store them in arrays
@@ -510,7 +511,7 @@ class TransportSolver:
                 else:
                     read_time += 1
                 self.u_ = self.u # Update previous timestep velocity
-                a4d.read_function(u=self.u, filename=self.data_fname, engine="BP4", time=read_time) # velocity at this timestep
+                a4d.read_function(u=self.u, filename=self.data_fname, **IO, time=read_time) # velocity at this timestep
 
                 if i==0:
                     # Scale initial conditions by the photoconversion curve values at
@@ -559,11 +560,11 @@ class TransportSolver:
 
                 if self.write_checkpoint:
                     self.write_time += 1
-                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time)
+                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time, **IO)
 
                 if self.write_snapshot_checkpoint and True in np.isclose(self.t, self.snapshot_times):
                     record_period_index = np.where(np.isclose(self.t, self.snapshot_times)==True)[0][0]
-                    a4d.write_function(u=self.c_h, filename=self.snapshot_filename, time=self.record_periods[record_period_index])
+                    a4d.write_function(u=self.c_h, filename=self.snapshot_filename, time=self.record_periods[record_period_index], **IO)
 
                 if self.write_data:
                     # Calculate mean concentrations and store them in arrays
@@ -590,7 +591,8 @@ class TransportSolver:
 
             # Write output of t_hat (times to threshold)
             with dfx.io.VTXWriter(self.comm, self.output_dir+"t_hat.bp", [self.t_hat], "BP4") as vtx: vtx.write(0) # VTX file (for visualization)
-            a4d.write_function_on_input_mesh(filename=self.output_dir+"t_hat", u=self.t_hat, mode=adios2.bindings.Mode.Write, name="t_hat") # Checkpoint file (can be reloaded later)
+            a4d.write_function_on_input_mesh(filename=self.output_dir+"t_hat", u=self.t_hat,
+                                 mode=a4d.FileMode.write, name="t_hat", **IO)
 
         if self.write_output_xdmf: self.xdmf_c.close()
         if self.write_output_vtx: self.vtx_c.close()

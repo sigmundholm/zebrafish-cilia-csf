@@ -3,11 +3,13 @@ import ufl
 
 import numpy   as np
 import dolfinx as dfx
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 import matplotlib.pyplot as plt
 
 from mpi4py         import MPI
 from utilities.mesh import create_ventricle_volumes_meshtags
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 # Set matplotlib properties
 plt.rcParams.update({
@@ -26,7 +28,7 @@ cilia_scenarios = ['all_cilia', 'rm_dorsal', 'rm_ventral', 'rm_anterior']
 f = 2.22
 dt = 1/f/20
 original_mesh_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_version}_model={model_version}_ciliaScenario={cilia_scenarios[0]}_dt={dt:.4g}'
-mesh = a4d.read_mesh(comm=comm, filename=original_mesh_input_filename, engine="BP4", ghost_mode=gm)
+mesh = a4d.read_mesh(comm=comm, filename=original_mesh_input_filename, **IO, ghost_mode=gm)
 ct, ROI_tags = create_ventricle_volumes_meshtags(mesh)
 dx = ufl.Measure('dx', domain=mesh, subdomain_data=ct)
 volumes = [comm.allreduce(dfx.fem.assemble_scalar(dfx.fem.form(1*dx(tag))), op=MPI.SUM) for tag in ROI_tags]

@@ -3,11 +3,13 @@ import vtk # Needed for pyvista
 import numpy   as np
 import pyvista as pv
 import dolfinx as dfx
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 
 from mpi4py    import MPI
 from basix.ufl import element
 from utilities.create_colormap import register_colormaps
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 """ Visualize concentration slices at various time instants. """
 
@@ -26,9 +28,9 @@ cilia_scenario = 'all_cilia'
 input_filename1 = f'../output/transport/mesh={mesh_version}_model={model_version}_molecule=D1_ciliaScenario={cilia_scenario}_dt={dt:.4g}/checkpoints/concentration_snapshots/'
 input_filename2 = f'../output/transport/mesh={mesh_version}_model={model_version}_molecule=D2_ciliaScenario={cilia_scenario}_dt={dt:.4g}/checkpoints/concentration_snapshots/'
 input_filename3 = f'../output/transport/mesh={mesh_version}_model={model_version}_molecule=D3_ciliaScenario={cilia_scenario}_dt={dt:.4g}/checkpoints/concentration_snapshots/'
-mesh1 = a4d.read_mesh(comm=comm, filename=input_filename1, engine="BP4", ghost_mode=gm)
-mesh2 = a4d.read_mesh(comm=comm, filename=input_filename2, engine="BP4", ghost_mode=gm)
-mesh3 = a4d.read_mesh(comm=comm, filename=input_filename3, engine="BP4", ghost_mode=gm)
+mesh1 = a4d.read_mesh(comm=comm, filename=input_filename1, **IO, ghost_mode=gm)
+mesh2 = a4d.read_mesh(comm=comm, filename=input_filename2, **IO, ghost_mode=gm)
+mesh3 = a4d.read_mesh(comm=comm, filename=input_filename3, **IO, ghost_mode=gm)
 
 # Get mesh properties
 x_geo = mesh1.geometry.x
@@ -61,7 +63,7 @@ for j in range(len(record_periods)):
         grids.append(pv.UnstructuredGrid(cells, types, x))
         c_in = dfx.fem.Function(W)
         input_filename = f'../output/transport/mesh={mesh_version}_model={model_version}_molecule=D{i}_ciliaScenario={cilia_scenario}_dt={dt:.4g}/checkpoints/concentration_snapshots/'
-        a4d.read_function(u=c_in, filename=input_filename, engine="BP4", time=record_periods[j])
+        a4d.read_function(u=c_in, filename=input_filename, **IO, time=record_periods[j])
         grids[m].point_data["c"] = c_in.x.array.real
         grids[m].set_active_scalars("c")
         m += 1 # increment
