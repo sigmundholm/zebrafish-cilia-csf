@@ -11,3 +11,12 @@ help:  ## This help message.
 
 env:  ## Create a conda environment
 	$(MAMBA) env create -f environment.yml
+
+testenv:  ## Create a test environment
+	$(MAMBA) env create -f environment_test.yml
+
+test:  ## Run all tests
+	python -m pytest
+
+testmpi:  ## Run all tests with MPI
+	mpirun -n 4 python -m pytest "not slow"

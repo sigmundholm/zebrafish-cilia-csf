@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:        # adds a "Run workflow" button in the Actions tab
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: pytest (serial + 2 MPI ranks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # Login shell, so the micromamba environment is active in every step
+        shell: bash -el {0}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        # with:
+        #   lfs: true       # uncomment if the .xdmf/.h5 meshes are stored with Git LFS
+
+      - name: Install FEniCSx environment
+        uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-file: environment_test.yml
+          cache-environment: true
+
+      - name: Show versions
+        run: |
+          python -c "import dolfinx; print('DOLFINx', dolfinx.__version__)"
+          python -c "from petsc4py import PETSc; print('PETSc', PETSc.Sys.getVersion())"
+
+      - name: Run tests (serial)
+        run: python -m pytest -v
+
+      - name: Run tests (2 MPI ranks)
+        run: mpirun -n 2 python -m pytest -v -m "not slow" -p no:cacheprovider

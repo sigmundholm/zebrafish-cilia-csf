@@ -1,0 +1,18 @@
+# Conda environment for running the FEniCSx tests, locally and on GitHub Actions.
+#
+#   micromamba env create -f environment.yml     (or: conda env create -f environment.yml)
+#   micromamba activate fenicsx-tests
+#   python -m pytest                             # serial
+#   mpirun -n 2 python -m pytest -m "not slow"   # parallel
+name: zfish-tests-env
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - fenics-dolfinx=0.11   # match the version you develop with; the solver needs >= 0.10
+  - petsc=*=real*         # real (not complex) PETSc build; ships with MUMPS
+  - mpich
+  - numpy
+  - pytest
+  # Add anything utilities/mesh.py imports that is not listed above, e.g.:
+  # - scipy
