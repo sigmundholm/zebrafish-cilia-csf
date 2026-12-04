@@ -1,4 +1,10 @@
+## Issues
+
+- `src/verification.py`: just eats up all memory (128GB!) then crashes because the os stopps the process.
+
+
 # Modeling of cerebrospinal fluid (CSF) flow and solute transport in zebrafish brain ventricles
+
 This repository contains the software used in the paper
 
 ["Advection versus diffusion in brain ventricular transport"](https://link.springer.com/article/10.1186/s12987-025-00692-3)
@@ -40,14 +46,14 @@ conda activate zfish-cilia-csf-env
 ```
 
 ## Test the setup by running the verification code
-The script `simulate_mms_verification.py` is used to run convergence tests for the 
-Stokes equations discretization. Test your setup by running the script on the 
+The script `simulate_mms_verification.py` is used to run convergence tests for the
+Stokes equations discretization. Test your setup by running the script on the
 cylinder meshes:
 ```
 python verification.py
 ```
 The printed tables of error norms and convergence rates should
-match those in Table 3 of the paper, i.e., a linear convergence rate in the 
+match those in Table 3 of the paper, i.e., a linear convergence rate in the
 $H^1$ semi-norm for the velocity error and linear convergence rate in the
 $L^2$ norm for the pressure error.
 
