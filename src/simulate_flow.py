@@ -11,7 +11,7 @@ from mpi4py    import MPI
 from pathlib   import Path
 from petsc4py  import PETSc
 from basix.ufl import element, mixed_element
-from dolfinx.fem.petsc import assemble_matrix, _assemble_vector_vec, set_bc, apply_lifting, create_vector
+from dolfinx.fem.petsc import assemble_matrix, assemble_vector, set_bc, apply_lifting, create_vector
 
 from utilities.mesh                 import mark_facets
 from utilities.forcing_expressions  import OscillatoryPressure
@@ -174,7 +174,7 @@ class FlowSolver:
         """ Assemble the right-hand side vector of the linear system. """
 
         with self.b.localForm() as loc: loc.set(0) # Zero-out previous entries
-        _assemble_vector_vec(self.b, self.L_cpp) # Assemble the vector
+        assemble_vector(self.b, self.L_cpp) # Assemble the vector
         apply_lifting(self.b, [self.a_cpp], bcs=[self.bcs]) # Apply lifting of boundary conditions
         self.b.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE) # Ghost update, receive
         set_bc(self.b, bcs=self.bcs) # Set the boundary conditions in the vector
@@ -387,7 +387,7 @@ class FlowSolver:
         # Assemble system matrix and create RHS vector
         A = assemble_matrix(self.a_cpp, self.bcs)
         A.assemble()
-        self.b = create_vector(self.L_cpp)
+        self.b = create_vector(W)
 
         #------------------------------------#
         #------------SOLVER SETUP------------#

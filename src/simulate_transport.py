@@ -135,7 +135,7 @@ class TransportSolver:
         self.mesh = a4d.read_mesh(comm=self.comm, filename=data_fname, engine="BP4", ghost_mode=self.ghost_mode)
         self.ft   = a4d.read_meshtags(filename=data_fname, mesh=self.mesh, meshtag_name="ft")
         print(f"Total # of cells in mesh: {self.mesh.topology.index_map(self.mesh.topology.dim).size_global}")
-        print(f" - mesh degree: {self.mesh.geometry.cmap.degree}")
+        print(f" - mesh degree: {self.mesh.geometry.cmaps[0].degree}")
 
         # Temporal parameters
         self.T  = T # Final simulation time
@@ -311,7 +311,7 @@ class TransportSolver:
 
         # Create RHS vector
         self.A = create_matrix(self.a_cpp)
-        self.b = create_vector(self.L_cpp)
+        self.b = create_vector(self.W)
 
         # Setup solver
         self.setup_preconditioner()

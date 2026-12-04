@@ -121,9 +121,9 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
     A, b = assemble_system(a_cpp, L_cpp, bcs)
 
     # Create nullspace vector
-    Q, Q_dofs = W.sub(1).collapse()
+    Q, (Q_dofs,) = W.sub(1).collapse()
     ns_vec = A.createVecLeft()
-    ns_vec.setValuesLocal(Q_dofs, np.ones(Q_dofs.__len__()))
+    ns_vec.setValuesLocal(Q_dofs, np.ones(len(Q_dofs)))
     ns_vec.assemble()
     ns_vec.normalize()
     nullspace = PETSc.NullSpace().create(vectors=[ns_vec], comm=msh.comm)
@@ -250,8 +250,8 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
 
     # Create nullspace vector
     ns_vec = A.createVecLeft()
-    _, Q_dofs = W.sub(1).collapse()
-    ns_vec.setValuesLocal(Q_dofs, np.ones(Q_dofs.__len__()))
+    _, (Q_dofs,) = W.sub(1).collapse()
+    ns_vec.setValuesLocal(Q_dofs, np.ones(len(Q_dofs)))
     ns_vec.assemble()
     ns_vec.normalize()
     nullspace = PETSc.NullSpace().create(vectors=[ns_vec], comm=msh.comm)
@@ -361,7 +361,7 @@ if __name__ == "__main__":
     mu_value = 1.0
     penalty_value = 10.0
     direct = True
-    mesh_type = "zfish"
+    mesh_type = "cyl"
 
     history = []
 
