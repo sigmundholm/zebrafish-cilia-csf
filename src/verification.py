@@ -79,7 +79,9 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
     ds = ufl.Measure("ds", domain=msh)
     n = ufl.FacetNormal(msh)
 
-    length_scale = mesh.comm.allreduce(mesh.geometry.x[:, 0].max(), op=MPI.MAX) - mesh.comm.allreduce(mesh.geometry.x[:, 0].min(), op=MPI.MIN)
+    length_scale = (msh.comm.allreduce(msh.geometry.x[:, 0].max(), op=MPI.MAX)
+                    - msh.comm.allreduce(msh.geometry.x[:, 0].min(), op=MPI.MIN))
+
     if msh.geometry.dim==2:
         x, y = ufl.SpatialCoordinate(msh)
         vel = ufl.as_vector((ufl.sin(ufl.pi*(x-y)/length_scale), ufl.sin(ufl.pi*(x-y)/length_scale)))
@@ -185,7 +187,7 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
     tau_vec   = tau*ufl.as_vector((1, 0, 1)) # Stress vector to be projected tangentially onto the mesh
 
     # Define coordinates used in the tau expressions
-    xx, _, _ = ufl.SpatialCoordinate(mesh)
+    xx, _, _ = ufl.SpatialCoordinate(msh)
     x0_dorsal = 0.175
     xe_dorsal = 0.335
 
@@ -229,7 +231,7 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
                                 )
 
             # Return the integral accumulated across procs
-            return mesh.comm.allreduce(force, op=MPI.SUM)
+            return msh.comm.allreduce(force, op=MPI.SUM)
     total_force = (calculate_tangential_force(tangent_traction_dorsal, MIDDLE_DORSAL_CILIA)
                  + calculate_tangential_force(tangent_traction_ventral, MIDDLE_VENTRAL_CILIA)
                  + calculate_tangential_force(tangent_traction_anterior1, ANTERIOR_CILIA1)
@@ -238,7 +240,7 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
 
     # Impose impermeability boundary condition strongly
     # Create facet-cell connectivity and get the facets of the slip boundary
-    mesh.topology.create_connectivity(mesh.topology.dim-1, mesh.topology.dim)
+    msh.topology.create_connectivity(msh.topology.dim-1, msh.topology.dim)
     imperm_bdry = np.concatenate(([bdry_facets.find(tag) for tag in impermeability_tags]))
     u_bc = dfx.fem.Function(V)
     dofs = dfx.fem.locate_dofs_topological((W.sub(0), V), msh.topology.dim-1, imperm_bdry)
@@ -291,7 +293,7 @@ def solve(A: PETSc.Mat, B: PETSc.Mat, b: PETSc.Vec, W: dfx.fem.FunctionSpace, di
         ksp.solve(b, wh.x.petsc_vec)
 
     else:
-        ksp = PETSc.KSP().create(mesh.comm)
+        ksp = PETSc.KSP().create(W.mesh.comm)
         ksp.setOperators(A, B)
 
         opts = PETSc.Options()
@@ -338,7 +340,7 @@ def solve(A: PETSc.Mat, B: PETSc.Mat, b: PETSc.Vec, W: dfx.fem.FunctionSpace, di
     uh.x.array[:] = wh.sub(0).collapse().x.array.copy()
     ph.x.array[:] = wh.sub(1).collapse().x.array.copy()
 
-    uh_out = dfx.fem.Function(dfx.fem.functionspace(mesh, element("DG", mesh.basix_cell(), 1, shape=(mesh.geometry.dim,))))
+    uh_out = dfx.fem.Function(dfx.fem.functionspace(W.mesh, element("DG", W.mesh.basix_cell(), 1, shape=(W.mesh.geometry.dim,))))
     uh_out.interpolate(uh)
 
     if not direct:
