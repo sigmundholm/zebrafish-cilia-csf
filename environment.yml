@@ -18,3 +18,6 @@ dependencies:
   - vtk
   - mpich
   - conda-ecosystem-user-package-isolation
+  - pip
+  - pip:
+    - wildmeshing==0.4.1
