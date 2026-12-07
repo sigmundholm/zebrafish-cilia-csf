@@ -229,7 +229,7 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
                                 )
 
             # Return the integral accumulated across procs
-            return mesh.fcomm.allreduce(force, op=MPI.SUM)
+            return mesh.comm.allreduce(force, op=MPI.SUM)
     total_force = (calculate_tangential_force(tangent_traction_dorsal, MIDDLE_DORSAL_CILIA)
                  + calculate_tangential_force(tangent_traction_ventral, MIDDLE_VENTRAL_CILIA)
                  + calculate_tangential_force(tangent_traction_anterior1, ANTERIOR_CILIA1)
