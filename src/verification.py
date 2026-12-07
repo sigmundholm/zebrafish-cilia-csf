@@ -15,7 +15,7 @@ print = PETSc.Sys.Print
 
 # Operators
 # NOTE: these are the jump operators from Krauss, Zikatonov paper.
-# Jump is just a difference and it preserves the rank 
+# Jump is just a difference and it preserves the rank
 Jump = lambda arg: arg("+") - arg("-")
 
 # Average uses dot with normal and AGAIN MINUS; it reduces the rank
@@ -79,7 +79,9 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
     ds = ufl.Measure("ds", domain=msh)
     n = ufl.FacetNormal(msh)
 
-    length_scale = mesh.comm.allreduce(mesh.geometry.x[:, 0].max(), op=MPI.MAX) - mesh.comm.allreduce(mesh.geometry.x[:, 0].min(), op=MPI.MIN)
+    length_scale = (msh.comm.allreduce(msh.geometry.x[:, 0].max(), op=MPI.MAX)
+                    - msh.comm.allreduce(msh.geometry.x[:, 0].min(), op=MPI.MIN))
+
     if msh.geometry.dim==2:
         x, y = ufl.SpatialCoordinate(msh)
         vel = ufl.as_vector((ufl.sin(ufl.pi*(x-y)/length_scale), ufl.sin(ufl.pi*(x-y)/length_scale)))
@@ -89,7 +91,7 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
         phi = ufl.as_vector((ufl.sin(ufl.pi*(x-y)/length_scale), ufl.sin(ufl.pi*(y+z)/length_scale), ufl.sin(ufl.pi*(x-z)/length_scale)))
         pres = ufl.cos(ufl.pi*(x+y+z)/length_scale)
         vel = curl(phi)
-        
+
     # Variational form
     tangent_traction = lambda n: Tangent(dot(sigma, n), n)
     penalty = dfx.fem.Constant(msh, dfx.default_scalar_type(penalty_val))
@@ -106,7 +108,7 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
     L += inner(Tangent(v, n), tangent_traction(n)) * ds
 
     u_bc = dfx.fem.Function(V)
-    u_bc_expr = dfx.fem.Expression(vel, V.element.interpolation_points())
+    u_bc_expr = dfx.fem.Expression(vel, V.element.interpolation_points)
     u_bc.interpolate(u_bc_expr)
 
     msh.topology.create_connectivity(msh.topology.dim-1, msh.topology.dim)
@@ -121,9 +123,9 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
     A, b = assemble_system(a_cpp, L_cpp, bcs)
 
     # Create nullspace vector
-    Q, Q_dofs = W.sub(1).collapse()
+    Q, (Q_dofs,) = W.sub(1).collapse()
     ns_vec = A.createVecLeft()
-    ns_vec.setValuesLocal(Q_dofs, np.ones(Q_dofs.__len__()))
+    ns_vec.setValuesLocal(Q_dofs, np.ones(len(Q_dofs)))
     ns_vec.assemble()
     ns_vec.normalize()
     nullspace = PETSc.NullSpace().create(vectors=[ns_vec], comm=msh.comm)
@@ -133,7 +135,7 @@ def get_system_mms(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct
 
     u_ex = u_bc
     p_ex = dfx.fem.Function(Q)
-    p_ex_expr = dfx.fem.Expression(pres, Q.element.interpolation_points())
+    p_ex_expr = dfx.fem.Expression(pres, Q.element.interpolation_points)
     p_ex.interpolate(p_ex_expr)
 
     # Preconditioner
@@ -177,7 +179,7 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
     dx = ufl.Measure("dx", msh)
     ds = ufl.Measure("ds", domain=msh, subdomain_data=bdry_facets)
     n = ufl.FacetNormal(msh)
-    
+
     #---------------------------------------------------------------#
     # Define the stress vector used in the slip boundary conditions #
     #---------------------------------------------------------------#
@@ -185,7 +187,7 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
     tau_vec   = tau*ufl.as_vector((1, 0, 1)) # Stress vector to be projected tangentially onto the mesh
 
     # Define coordinates used in the tau expressions
-    xx, _, _ = ufl.SpatialCoordinate(mesh)
+    xx, _, _ = ufl.SpatialCoordinate(msh)
     x0_dorsal = 0.175
     xe_dorsal = 0.335
 
@@ -205,7 +207,7 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
     tangent_traction_anterior2 = Tangent(tau_vec_anterior2, n)
 
     f = dfx.fem.Function(V)
-    
+
     # Variational form
     penalty = dfx.fem.Constant(msh, dfx.default_scalar_type(penalty_val))
     mu = dfx.fem.Constant(msh, dfx.default_scalar_type(mu_val))
@@ -228,17 +230,17 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
                                     )
                                 )
 
-            # Return the integral accumulated across procs                                
-            return mesh.fcomm.allreduce(force, op=MPI.SUM)
+            # Return the integral accumulated across procs
+            return msh.comm.allreduce(force, op=MPI.SUM)
     total_force = (calculate_tangential_force(tangent_traction_dorsal, MIDDLE_DORSAL_CILIA)
                  + calculate_tangential_force(tangent_traction_ventral, MIDDLE_VENTRAL_CILIA)
                  + calculate_tangential_force(tangent_traction_anterior1, ANTERIOR_CILIA1)
                  + calculate_tangential_force(tangent_traction_anterior2, ANTERIOR_CILIA2)
     )
-    
+
     # Impose impermeability boundary condition strongly
     # Create facet-cell connectivity and get the facets of the slip boundary
-    mesh.topology.create_connectivity(mesh.topology.dim-1, mesh.topology.dim) 
+    msh.topology.create_connectivity(msh.topology.dim-1, msh.topology.dim)
     imperm_bdry = np.concatenate(([bdry_facets.find(tag) for tag in impermeability_tags]))
     u_bc = dfx.fem.Function(V)
     dofs = dfx.fem.locate_dofs_topological((W.sub(0), V), msh.topology.dim-1, imperm_bdry)
@@ -248,10 +250,10 @@ def get_system(msh: dfx.mesh.Mesh, penalty_val: float, mu_val: float, direct: bo
     a_cpp, L_cpp = dfx.fem.form(a), dfx.fem.form(L)
     A, b = assemble_system(a_cpp, L_cpp, bcs)
 
-    # Create nullspace vector 
+    # Create nullspace vector
     ns_vec = A.createVecLeft()
-    _, Q_dofs = W.sub(1).collapse()
-    ns_vec.setValuesLocal(Q_dofs, np.ones(Q_dofs.__len__()))
+    _, (Q_dofs,) = W.sub(1).collapse()
+    ns_vec.setValuesLocal(Q_dofs, np.ones(len(Q_dofs)))
     ns_vec.assemble()
     ns_vec.normalize()
     nullspace = PETSc.NullSpace().create(vectors=[ns_vec], comm=msh.comm)
@@ -284,26 +286,26 @@ def solve(A: PETSc.Mat, B: PETSc.Mat, b: PETSc.Vec, W: dfx.fem.FunctionSpace, di
         ksp.getPC().getFactorMatrix().setMumpsIcntl(icntl=14, ival=80) # Increase MUMPS working memory
         opts = PETSc.Options()
         opts.setValue("ksp_view", None)
-        opts.setValue("ksp_monitor_true_residual", None)                
+        opts.setValue("ksp_monitor_true_residual", None)
         opts.setValue("ksp_converged_reason", None)
         ksp.setFromOptions()
 
         ksp.solve(b, wh.x.petsc_vec)
 
     else:
-        ksp = PETSc.KSP().create(mesh.comm)
+        ksp = PETSc.KSP().create(W.mesh.comm)
         ksp.setOperators(A, B)
 
         opts = PETSc.Options()
         opts.setValue("ksp_type", "minres")
-        opts.setValue("ksp_rtol", 1E-12)                
+        opts.setValue("ksp_rtol", 1E-12)
         opts.setValue("ksp_view", None)
-        opts.setValue("ksp_monitor_true_residual", None)                
+        opts.setValue("ksp_monitor_true_residual", None)
         opts.setValue("ksp_converged_reason", None)
         opts.setValue("fieldsplit_0_ksp_type", "preonly")
         opts.setValue("fieldsplit_0_pc_type", "lu")
         opts.setValue("fieldsplit_1_ksp_type", "preonly")
-        opts.setValue("fieldsplit_1_pc_type", "lu")           
+        opts.setValue("fieldsplit_1_pc_type", "lu")
 
         pc = ksp.getPC()
         pc.setType(PETSc.PC.Type.FIELDSPLIT)
@@ -318,17 +320,17 @@ def solve(A: PETSc.Mat, B: PETSc.Mat, b: PETSc.Vec, W: dfx.fem.FunctionSpace, di
 
 
         pc.setFieldSplitIS(("0", is_u), ("1", is_p))
-        pc.setFieldSplitType(PETSc.PC.CompositeType.ADDITIVE) 
+        pc.setFieldSplitType(PETSc.PC.CompositeType.ADDITIVE)
 
         ksp.setUp()
         pc.setFromOptions()
         ksp.setFromOptions()
 
         ksp.solve(b, wh.x.petsc_vec)
-    
+
     print(f"Converged reason: {ksp.getConvergedReason()}")
     wh.x.scatter_forward()
-    
+
     V, _ = W.sub(0).collapse()
     Q, _ = W.sub(1).collapse()
 
@@ -338,7 +340,7 @@ def solve(A: PETSc.Mat, B: PETSc.Mat, b: PETSc.Vec, W: dfx.fem.FunctionSpace, di
     uh.x.array[:] = wh.sub(0).collapse().x.array.copy()
     ph.x.array[:] = wh.sub(1).collapse().x.array.copy()
 
-    uh_out = dfx.fem.Function(dfx.fem.functionspace(mesh, element("DG", mesh.basix_cell(), 1, shape=(mesh.geometry.dim,))))
+    uh_out = dfx.fem.Function(dfx.fem.functionspace(W.mesh, element("DG", W.mesh.basix_cell(), 1, shape=(W.mesh.geometry.dim,))))
     uh_out.interpolate(uh)
 
     if not direct:
@@ -361,7 +363,7 @@ if __name__ == "__main__":
     mu_value = 1.0
     penalty_value = 10.0
     direct = True
-    mesh_type = "zfish"
+    mesh_type = "cyl"
 
     history = []
 
@@ -382,12 +384,12 @@ if __name__ == "__main__":
             with dfx.io.XDMFFile(MPI.COMM_WORLD, f"../geometries/cylinder/cylinder_{i}.xdmf", "r") as xdmf:
                 mesh = xdmf.read_mesh()
             mesh.geometry.x[:] *= 1000 # Scale mesh
-            
+
             A, b, W, B, u0, p0 = get_system_mms(mesh, penalty_value, mu_value, direct)
             uh, ph, uh_out, niters, rnorm = solve(A, B, b, W, direct)
 
             # Calculate mean pressure and subtract it from the calculated pressure
-            dx = ufl.Measure("dx", domain=mesh) 
+            dx = ufl.Measure("dx", domain=mesh)
             vol = mesh.comm.allreduce(dfx.fem.assemble_scalar(dfx.fem.form(1 * dx)), op=MPI.SUM)
             mean_p_h = mesh.comm.allreduce(1/vol * dfx.fem.assemble_scalar(dfx.fem.form(ph * dx)), op=MPI.SUM)
 
@@ -401,7 +403,7 @@ if __name__ == "__main__":
             uh_mag = np.sqrt(u1**2 + u2**2 + u3**2)
             uh_mag_max = uh_mag.max()
             u_Linf = mesh.comm.allreduce(uh_mag_max, op=MPI.MAX)
-            
+
             u0_out = dfx.fem.Function(dfx.fem.functionspace(mesh, element("DG", mesh.basix_cell(), 1, shape=(mesh.geometry.dim,))))
             u0_out.interpolate(u0)
             u1_ex = u0_out.sub(0).collapse().x.array
@@ -442,21 +444,21 @@ if __name__ == "__main__":
                     history.append((hmin, hmax, mesh.topology.index_map(3).size_global, W.dofmap.index_map.size_global, f"{eu_L2:.1E}", f"{eu_L2_eoc:.2f}", f"{eu_H1:.1E}", f"{eu_H1_eoc:.2f}", f"{eu_div:.1E}", f"{eu_div_eoc:.2f}", f"{eu_Linf:.1E}", f"{eu_Linf_eoc:.2f}", f"{div_uh:.1E}", f"{ep_L2:.1E}", f"{ep_L2_eoc:.2f}"))
                 else:
                     history.append((hmin, hmax, mesh.topology.index_map(3).size_global, W.dofmap.index_map.size_global, f"{eu_L2:.1E}", f"{eu_L2_eoc:.2f}", f"{eu_H1:.1E}", f"{eu_H1_eoc:.2f}", f"{eu_div:.1E}", f"{eu_div_eoc:.2f}", f"{eu_Linf:.1E}", f"{eu_Linf_eoc:.2f}", f"{div_uh:.1E}", f"{ep_L2:.1E}", f"{ep_L2_eoc:.2f}", niters, rnorm))
-            
+
             eu_L2_prev   = eu_L2
             eu_H1_prev   = eu_H1
             eu_div_prev  = eu_div
             eu_Linf_prev = eu_Linf
             ep_L2_prev   = ep_L2
             print(tabulate.tabulate(history, headers=headers))
-            
+
     elif mesh_type=="zfish":
 
         # init
         headers = ("hmin", "hmax", "#cells", "dimW", "|u|_0", "|u|_Linf", "|u|_Linf_s", "|div u|_0", "niters", "|r|")
 
         for i in [0, 1, 2, 3, 4]:
-            
+
             with dfx.io.XDMFFile(MPI.COMM_WORLD, f"../geometries/ventricles/ventricles_{i}.xdmf", "r") as xdmf:
                 mesh = xdmf.read_mesh()
 
@@ -472,10 +474,10 @@ if __name__ == "__main__":
             mean_p_h = mesh.comm.allreduce(1/vol * dfx.fem.assemble_scalar(dfx.fem.form(ph * dx)), op=MPI.SUM)
 
             ph.x.array[:] -= mean_p_h
-            
+
             uh_L2  = np.sqrt(mesh.comm.allreduce(1/vol * dfx.fem.assemble_scalar(dfx.fem.form(dot(uh_out, uh_out) * dx)), op=MPI.SUM))
             div_uh_L2 = np.sqrt(mesh.comm.allreduce(dfx.fem.assemble_scalar(dfx.fem.form(div(uh_out)*div(uh_out)*dx)), op=MPI.SUM))
-            
+
             # Calculate maximum velocity magnitude
             u1 = uh_out.sub(0).collapse().x.array
             u2 = uh_out.sub(1).collapse().x.array
@@ -518,15 +520,15 @@ if __name__ == "__main__":
         ep_L2_prev  = 0
 
         for i in [3, 4, 5, 6]:
-            
+
             N_cells = 2**i
             mesh = dfx.mesh.create_unit_square(comm=MPI.COMM_WORLD, nx=N_cells, ny=N_cells, ghost_mode=dfx.mesh.GhostMode.shared_facet)
-            
+
             A, b, W, B, u0, p0 = get_system_mms(mesh, penalty_value, mu_value, direct)
             uh, ph, uh_out, niters, rnorm = solve(A, B, b, W, direct)
 
             # Calculate mean pressure and subtract it from the calculated pressure
-            dx = ufl.Measure("dx", domain=mesh) 
+            dx = ufl.Measure("dx", domain=mesh)
             vol = mesh.comm.allreduce(dfx.fem.assemble_scalar(dfx.fem.form(1 * dx)), op=MPI.SUM)
             mean_p_h = mesh.comm.allreduce(1/vol * dfx.fem.assemble_scalar(dfx.fem.form(ph * dx)), op=MPI.SUM)
 
@@ -539,7 +541,7 @@ if __name__ == "__main__":
             uh_mag = np.sqrt(u1**2 + u2**2)
             uh_mag_max = uh_mag.max()
             u_Linf = mesh.comm.allreduce(uh_mag_max, op=MPI.MAX)
-            
+
             u0_out = dfx.fem.Function(dfx.fem.functionspace(mesh, element("DG", mesh.basix_cell(), 1, shape=(mesh.geometry.dim,))))
             u0_out.interpolate(u0)
             u1_ex = u0_out.sub(0).collapse().x.array
@@ -580,7 +582,7 @@ if __name__ == "__main__":
                                     hmax,
                                     mesh.topology.index_map(gdim).size_global,
                                     W.dofmap.index_map.size_global,
-                                    f"{eu_L2:.1E}", "--", 
+                                    f"{eu_L2:.1E}", "--",
                                     f"{eu_H1:.1E}", "--",
                                     f"{eu_div:.1E}", "--",
                                     f"{eu_Linf:.1E}", "--",
@@ -648,15 +650,15 @@ if __name__ == "__main__":
         ep_L2_prev  = 0
 
         for i in [2, 3, 4, 5]:
-            
+
             N_cells = 2**i
             mesh = dfx.mesh.create_unit_cube(comm=MPI.COMM_WORLD, nx=N_cells, ny=N_cells, nz=N_cells)
-            
+
             A, b, W, B, u0, p0 = get_system_mms(mesh, penalty_value, mu_value, direct)
             uh, ph, uh_out, niters, rnorm = solve(A, B, b, W, direct)
 
             # Calculate mean pressure and subtract it from the calculated pressure
-            dx = ufl.Measure("dx", domain=mesh) 
+            dx = ufl.Measure("dx", domain=mesh)
             vol = mesh.comm.allreduce(dfx.fem.assemble_scalar(dfx.fem.form(1 * dx)), op=MPI.SUM)
             mean_p_h = mesh.comm.allreduce(1/vol * dfx.fem.assemble_scalar(dfx.fem.form(ph * dx)), op=MPI.SUM)
 
@@ -670,7 +672,7 @@ if __name__ == "__main__":
             uh_mag = np.sqrt(u1**2 + u2**2 + u3**2)
             uh_mag_max = uh_mag.max()
             u_Linf = mesh.comm.allreduce(uh_mag_max, op=MPI.MAX)
-            
+
             u0_out = dfx.fem.Function(dfx.fem.functionspace(mesh, element("DG", mesh.basix_cell(), 1, shape=(mesh.geometry.dim,))))
             u0_out.interpolate(u0)
             u1_ex = u0_out.sub(0).collapse().x.array
@@ -710,14 +712,14 @@ if __name__ == "__main__":
                     history.append((hmin, hmax, mesh.topology.index_map(gdim).size_global, W.dofmap.index_map.size_global, f"{eu_L2:.1E}", f"{eu_L2_eoc:.2f}", f"{eu_H1:.1E}", f"{eu_H1_eoc:.2f}", f"{eu_div:.1E}", f"{eu_div_eoc:.2f}", f"{eu_Linf:.1E}", f"{eu_Linf_eoc:.2f}", f"{div_uh:.1E}", f"{ep_L2:.1E}", f"{ep_L2_eoc:.2f}"))
                 else:
                     history.append((hmin, hmax, mesh.topology.index_map(gdim).size_global, W.dofmap.index_map.size_global, f"{eu_L2:.1E}", f"{eu_L2_eoc:.2f}", f"{eu_H1:.1E}", f"{eu_H1_eoc:.2f}", f"{eu_div:.1E}", f"{eu_div_eoc:.2f}", f"{eu_Linf:.1E}", f"{eu_Linf_eoc:.2f}", f"{div_uh:.1E}", f"{ep_L2:.1E}", f"{ep_L2_eoc:.2f}", niters, rnorm))
-            
+
             eu_L2_prev   = eu_L2
             eu_H1_prev   = eu_H1
             eu_div_prev  = eu_div
             eu_Linf_prev = eu_Linf
             ep_L2_prev   = ep_L2
             print(tabulate.tabulate(history, headers=headers))
-    
+
     else: raise ValueError("Unknown mesh_type.")
 
     print(f"Script time = {time.perf_counter() - tic:.2f} sec")

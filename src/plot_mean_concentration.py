@@ -2,12 +2,14 @@ import ufl
 
 import numpy   as np
 import dolfinx as dfx
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 import matplotlib.pyplot as plt
 
 from mpi4py       import MPI
 from scipy.io     import loadmat
 from utilities.mesh import create_ventricle_volumes_meshtags
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 # Set matplotlib properties
 plt.rcParams.update({
@@ -43,7 +45,7 @@ dt = 1/f/20
 
 # Read mesh
 mesh_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_version}_model={model_version}_ciliaScenario={cilia_string}_dt={dt:.4g}'
-mesh = a4d.read_mesh(comm=comm, filename=mesh_input_filename, engine="BP4", ghost_mode=gm)
+mesh = a4d.read_mesh(comm=comm, filename=mesh_input_filename, **IO, ghost_mode=gm)
 
 # Create meshtags and calculate ROI volumes
 mt, ROI_tags = create_ventricle_volumes_meshtags(mesh)
@@ -63,7 +65,7 @@ lw = 8 # linewidth
 transport_data_filename = '../output/transport/mesh=original_model=C_molecule=D3_ciliaScenario=all_cilia_dt=0.02252/data/c_hats.npy'
 
 # Load transport data: c_bars = the total concentration in each ROI
-with open(transport_data_filename, "rb") as file: c_bars = np.load(file) 
+with open(transport_data_filename, "rb") as file: c_bars = np.load(file)
 
 # Scale the total concentrations in the ROIs by the volume of the respective ROI
 for i in ROI_tags: c_bars[:, i-1] /= volumes[i-1]

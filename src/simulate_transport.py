@@ -4,8 +4,7 @@ from utilities.mesh          import create_ventricle_volumes_meshtags
 
 import os
 import time
-import adios2
-import adios4dolfinx as a4d
+import io4dolfinx as a4d
 
 from ufl       import avg, jump
 from sys       import argv
@@ -13,7 +12,9 @@ from pathlib   import Path
 from basix.ufl import element
 from dolfinx.fem.petsc import assemble_matrix, assemble_vector, create_matrix, create_vector, set_bc, apply_lifting
 
-""" Solve an advection-diffusion equation, using a discontinuous Galerkin finite 
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
+
+""" Solve an advection-diffusion equation, using a discontinuous Galerkin finite
 element method, on a computational mesh of zebrafish brain ventricles.
 
 Author: Halvor Herlyng, 2023-.
@@ -42,13 +43,13 @@ SLIP                 = 9
 # Diffusion coefficients
 D_coeffs = {
     "D1" : 2.17e-6, # Extracellular vesicles (150 nm radius)
-    "D2" : 57.5e-6, # STM-GFP 
+    "D2" : 57.5e-6, # STM-GFP
     "D3" : 115e-6,  # Dendra2 fluorescent protein
 }
 
 class TransportSolver:
     """ Base class for simulating transport in zebrafish brain ventricles. """
-    
+
     comm = MPI.COMM_WORLD # MPI communicator
     ghost_mode = dfx.mesh.GhostMode.shared_facet # Mesh partitioning method for MPI communication
     record_periods = np.array([200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800]) # Periods for which concentration snapshots will be written
@@ -73,26 +74,26 @@ class TransportSolver:
         ----------
         data_fname : str
             Filename of velocity data.
-        
+
         model_version : str
-            The problem setup considered for the flow model, 
+            The problem setup considered for the flow model,
             either model A, B or C:
                 - Model A: only cilia forces
                 - Model B: only cardiac forces
                 - Model C: cilia and cardiac forces, i.e. A+B
-        
+
         mesh_version : str
             The mesh version used, as specified by the mesh filename prefix.
-        
+
         T : float
             Simulation end time in seconds.
-        
+
         dt : float
             Timestep size in seconds.
-        
+
         period : float
             Cardiac cycle period in seconds.
-        
+
         molecule : str
             Which molecule to simulate transport of. Options are "D1", "D2" and "D3".
 
@@ -101,18 +102,18 @@ class TransportSolver:
 
         write_data : bool
             Write ROI mean concentrations to .npy data file if True.
-        
+
         write_output_vtx : bool
             Write concentration to VTX file if True.
-        
+
         write_output_xdmf : bool
             Write concentration to XDMF file if True.
-        
+
         write_checkpoint : bool
-            Write concentration to adios4dolfinx checkpoint file if True. 
-        
+            Write concentration to io4dolfinx checkpoint file if True.
+
         write_snapshot_checkpoint : bool
-            Write concentration snapshots at times equal to record_periods if True. 
+            Write concentration snapshots at times equal to record_periods if True.
 
         use_direct_solver : bool
             Use a direct solver if True, else use an iterative solver.
@@ -130,11 +131,12 @@ class TransportSolver:
         self.use_direct_solver = use_direct_solver
         self.data_fname = data_fname
         self.element_degree = element_degree
-        
+
         # Read mesh and meshtags from velocity data file
-        self.mesh = a4d.read_mesh(comm=self.comm, filename=data_fname, engine="BP4", ghost_mode=self.ghost_mode)
-        self.ft   = a4d.read_meshtags(filename=data_fname, mesh=self.mesh, meshtag_name="ft")
+        self.mesh = a4d.read_mesh(comm=self.comm, filename=data_fname, **IO, ghost_mode=self.ghost_mode)
+        self.ft   = a4d.read_meshtags(filename=data_fname, mesh=self.mesh, meshtag_name="ft", **IO)
         print(f"Total # of cells in mesh: {self.mesh.topology.index_map(self.mesh.topology.dim).size_global}")
+        print(f" - mesh degree: {self.mesh.geometry.cmaps[0].degree}")
 
         # Temporal parameters
         self.T  = T # Final simulation time
@@ -145,22 +147,22 @@ class TransportSolver:
         self.write_time = 0 # For checkpointing
 
         # DG interior penalty parameter
-        self.alpha_val = 25.0 * self.element_degree  
+        self.alpha_val = 25.0 * self.element_degree
 
         # Create meshtags for the different ventricle ROIs
-        self.ROI_ct, self.ROI_tags = create_ventricle_volumes_meshtags(mesh=self.mesh)      
+        self.ROI_ct, self.ROI_tags = create_ventricle_volumes_meshtags(mesh=self.mesh)
 
         # Photoconversion curve logarithm growth factor
         self.a = 65
 
         # Output directory
         self.output_dir = f"../output/transport/mesh={self.mesh_version}_model={self.model_version}_molecule={self.molecule}_ciliaScenario={cilia_string}_dt={dt:.4g}/"
-    
+
     def setup_variational_problem(self):
-        """ Set up bilinear and linear form for the weak form of the advection-diffusion equation discretized 
+        """ Set up bilinear and linear form for the weak form of the advection-diffusion equation discretized
             with Discontinuous Galerkin elements using a Symmetric Interior Penalty method,
             using an upwind scheme for the velocity.
-            
+
             In time, the equations are discretized with the BDF2 scheme.
         """
 
@@ -179,22 +181,22 @@ class TransportSolver:
         a2  = self.D("+") * alpha("+") / avg(self.hf) * dot(jump(self.w, self.n), jump(self.c, self.n)) * dS
         a2 -= self.D("+") * dot(avg(grad(self.w)), jump(self.c, self.n)) * dS
         a2 -= self.D("+") * dot(jump(self.w, self.n), avg(grad(self.c))) * dS
-        
+
         # Advective term
         a3  = dot(jump(self.w), un("+")*self.c("+") - un("-")*self.c("-")) * dS
 
         a = a0+a1+a2+a3
-        
+
         # Linear form time derivative terms
-        L0 = 2*self.c_ * self.w / self.deltaT * self.dx 
+        L0 = 2*self.c_ * self.w / self.deltaT * self.dx
         L1 = -1/2*self.c__ * self.w / self.deltaT * self.dx
         L = L0+L1
-        
-        if (self.model_version=="B" or self.model_version=="C"):    
+
+        if (self.model_version=="B" or self.model_version=="C"):
             # Impose consistent flux BC: influx(t_n) = outflux(t_{n-1})
             # No diffusive flux on outflux BC, advective outflux kept in variational form
             pres_tags = (ANTERIOR_PRESSURE, POSTERIOR_PRESSURE) # Pressure BC tags
-            
+
             outflux  = self.c*dot(self.u, self.n) # Only advective flux on outflow boundary, diffusive flux is zero
             u_normal = dot(self.u, self.n) # The normal velocity
 
@@ -202,10 +204,10 @@ class TransportSolver:
             cond  = ufl.lt(u_normal, 0.0) # Condition: True if the normal velocity is less than zero, u.n < 0
             minus = ufl.conditional(cond, 1.0, 0.0) # Conditional that returns 1.0 if u.n <  0, else 0.0. Used to "activate" terms on the influx  boundary
             plus  = ufl.conditional(cond, 0.0, 1.0) # Conditional that returns 1.0 if u.n >= 0, else 0.0. Used to "activate" terms on the outflux boundary
-            
+
             # Add outflux term to the weak form
             a += plus*outflux * self.w * self.ds(pres_tags)
-                
+
             # Calculate influx as the outflux at the previous timestep
             plus_ = ufl.conditional(ufl.lt(dot(self.u_, self.n), 0.0), 0.0, 1.0) # Conditional that returns 0.0 if u.n < 0 at the previous timestep, else returns 1.0
             self.flux_ = plus_*dot((self.c_*self.u_ - self.D*grad(self.c_)), self.n)
@@ -271,16 +273,16 @@ class TransportSolver:
         V = dfx.fem.functionspace(self.mesh, DG1_vec)
         self.u  = dfx.fem.Function(V) # Velocity
         self.u_ = dfx.fem.Function(V) # Velocity at previous timestep
-        
+
         # Read velocity data
-        a4d.read_function(u=self.u, filename=self.data_fname, engine="BP4")
-        
+        a4d.read_function(u=self.u, filename=self.data_fname, **IO)
+
         # Piecewise (discontinuous) linear lagrange elements for concentration
-        DG = element("DG", self.mesh.basix_cell(), self.element_degree) 
+        DG = element("DG", self.mesh.basix_cell(), self.element_degree)
 
         self.W = W = dfx.fem.functionspace(self.mesh, DG) # Concentration function space
         print("Number of dofs: ", W.dofmap.index_map.size_global) # Print the number of dofs
-        
+
         # Trial and test functions
         self.c, self.w = ufl.TrialFunction(W), ufl.TestFunction(W)
 
@@ -293,7 +295,7 @@ class TransportSolver:
         self.c__, self.c_ = diffusion_problem(self.mesh, k=self.element_degree, D_value=self.D_value)
         for conc in [self.c__, self.c_]:
             # Scale the concentration values so that they are on
-            # the interval [0, 1]. This is so that they later can 
+            # the interval [0, 1]. This is so that they later can
             # be multiplied by the bc_func values at the first
             # timestep, resulting in concentration values on
             # the interval [0, max(bc_func)].
@@ -310,7 +312,7 @@ class TransportSolver:
 
         # Create RHS vector
         self.A = create_matrix(self.a_cpp)
-        self.b = create_vector(self.L_cpp)
+        self.b = create_vector(self.W)
 
         # Setup solver
         self.setup_preconditioner()
@@ -318,31 +320,31 @@ class TransportSolver:
 
         # Prepare stuff to be calculated
         self.total_c = dfx.fem.form(self.c_h * self.dx, jit_options=jit_parameters)
-        
+
         if self.write_output_vtx:
             # Intialize VTX output file for the concentration
-            self.output_vtx_str = self.output_dir + "concentration.bp"            
+            self.output_vtx_str = self.output_dir + "concentration.bp"
             self.vtx_c = dfx.io.VTXWriter(comm=self.comm, filename=self.output_vtx_str, output=[self.c_h], engine="BP4")
             print(f"Writing VTX output to: {self.output_vtx_str}\n")
-        
+
         if self.write_output_xdmf:
             # Intialize XDMF output file for the concentration
-            self.output_xdmf_str = self.output_dir + "concentration.xdmf" 
-            self.c_out = dfx.fem.Function(dfx.fem.functionspace(self.mesh, element("CG", self.mesh.basix_cell(), self.element_degree)))           
+            self.output_xdmf_str = self.output_dir + "concentration.xdmf"
+            self.c_out = dfx.fem.Function(dfx.fem.functionspace(self.mesh, element("CG", self.mesh.basix_cell(), self.element_degree)))
             self.xdmf_c = dfx.io.XDMFFile(self.comm, self.output_xdmf_str, "w")
             self.xdmf_c.write_mesh(self.mesh)
             print(f"Writing XDMF output to: {self.output_xdmf_str}\n")
-        
+
         if self.write_checkpoint:
             # Intialize output file for checkpoints of the concentration
             self.checkpoint_filename = self.output_dir + "checkpoints/concentration/"
-            a4d.write_mesh(mesh=self.mesh, filename=self.checkpoint_filename)
+            a4d.write_mesh(mesh=self.mesh, filename=self.checkpoint_filename, **IO)
             print(f"Writing concentration checkpoints to: {self.checkpoint_filename}\n")
 
         if self.write_data:
             self.data_output_dir = self.output_dir + "data/"
             if self.comm.rank==0 and not os.path.isdir(self.data_output_dir): os.makedirs(self.data_output_dir)
-            
+
             # Compile integration forms
             self.c_hat_forms = []
             for ROI_tag in self.ROI_tags:
@@ -370,13 +372,13 @@ class TransportSolver:
         if self.write_snapshot_checkpoint:
             self.snapshot_times = self.record_periods*self.period
             self.snapshot_filename = self.output_dir + "checkpoints/concentration_snapshots/"
-            a4d.write_mesh(mesh=self.mesh, filename=self.snapshot_filename)
+            a4d.write_mesh(mesh=self.mesh, filename=self.snapshot_filename, **IO)
             print(f"Writing concentration snapshots to: {self.snapshot_filename}")
             print(f"Writing the snapshots at times: {self.snapshot_times}\n")
 
         self.t_hat = dfx.fem.Function(W) # Finite element function for storing the times to threshold
         self.t_hat.x.array[:] = -1 # Initialize all t_hats as -1
-        self.c_bar_threshold = 0.25 # Threshold concentration value        
+        self.c_bar_threshold = 0.25 # Threshold concentration value
 
     def setup_solver(self):
         """ Create and configure linear solver. """
@@ -396,7 +398,7 @@ class TransportSolver:
             self.solver.setType("fgmres")
             self.solver.getPC().setType("bjacobi")
             self.solver.setTolerances(rtol=1e-10)
-        
+
     def assemble_system_matrix(self):
         """ Assemble the system matrix of the variational problem. """
 
@@ -406,7 +408,7 @@ class TransportSolver:
 
     def assemble_RHS(self):
         """ Assemble the right-hand side vector of the variational problem. """
-        
+
         with self.b.localForm() as b_loc: b_loc.set(0) # Avoid accumulation of values
         assemble_vector(self.b, self.L_cpp) # Assemble the vector
         if len(self.bcs)>0:
@@ -415,7 +417,7 @@ class TransportSolver:
             self.b.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE) # Perform ghost update: retrieve
             set_bc(self.b, bcs=self.bcs) # Set the boundary conditions
             self.b.ghostUpdate(addv=PETSc.InsertMode.INSERT_VALUES, mode=PETSc.ScatterMode.FORWARD) # Perform ghost update: send
-        
+
     def run(self):
         """ Run transport simulations. """
 
@@ -425,8 +427,8 @@ class TransportSolver:
             # This is done before the solution loop
             # because the velocity field is a
             # steady-state solution for this model version
-            a4d.read_function(u=self.u, filename=self.data_fname, engine="BP4", time=1)
-            
+            a4d.read_function(u=self.u, filename=self.data_fname, **IO, time=1)
+
             for i in range(self.num_timesteps):
 
                 self.t += self.dt
@@ -434,7 +436,7 @@ class TransportSolver:
                 if i==0:
                     # Scale initial conditions by the photoconversion curve values at
                     # the respective time points
-                    self.bc_func.x.array[:] = self.photoconversion_curve()  
+                    self.bc_func.x.array[:] = self.photoconversion_curve()
                     self.c__.x.array[:] *= self.comm.allreduce(self.bc_func.x.array.max(), op=MPI.MAX)
                     self.t += self.dt
 
@@ -469,12 +471,12 @@ class TransportSolver:
                 if self.write_output_xdmf and (i % 100)==0:
                     self.c_out.interpolate(self.c_h)
                     self.xdmf_c.write_function(u=self.c_out, t=self.t)
-                
+
                 # Write checkpoints
-                if self.write_checkpoint: 
+                if self.write_checkpoint:
                     self.write_time += 1
-                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time)
-                
+                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time, **IO)
+
                 if self.write_data:
                     # Calculate mean concentrations and store them in arrays
                     for j in range(len(self.ROI_tags)):
@@ -482,7 +484,7 @@ class TransportSolver:
                         if j==3:
                             # ROI 4 needs to add integrals from regions 1, 2 and 3
                             self.c_hat_arrays[i, j] += self.c_hat_arrays[i, j-1] + self.c_hat_arrays[i, j-2] + self.c_hat_arrays[i, j-3]
-                    
+
                     idx_set = np.where(self.c_h.x.array > self.c_bar_threshold)[0] # Index to dofs of f_k that are above the threshold
                     below = np.where(self.t_hat.x.array == -1)[0] # Index to dofs of t_hat that have not yet been assigned a time
                     above_idx = np.intersect1d(idx_set, below) # The intersection of the above two, which are the dofs where t_hat should be assigned as current timestep
@@ -493,15 +495,15 @@ class TransportSolver:
             period_counter = 0 # Initialize period counter for writing concentration snapshots
 
             tic = time.perf_counter()
-        
+
             for i in range(self.num_timesteps):
-                
+
                 # Increment time
                 self.t += self.dt
 
                 # Read velocity data
                 if read_time==period_partition:
-                    # Previous timestep was at the end of the period of the 
+                    # Previous timestep was at the end of the period of the
                     # cardiac cycle -> reset the read_time variable to the first
                     # timestep of the cardiac cycle
                     read_time = 1
@@ -509,12 +511,12 @@ class TransportSolver:
                 else:
                     read_time += 1
                 self.u_ = self.u # Update previous timestep velocity
-                a4d.read_function(u=self.u, filename=self.data_fname, engine="BP4", time=read_time) # velocity at this timestep
-                
+                a4d.read_function(u=self.u, filename=self.data_fname, **IO, time=read_time) # velocity at this timestep
+
                 if i==0:
                     # Scale initial conditions by the photoconversion curve values at
                     # the respective time points
-                    self.bc_func.x.array[:] = self.photoconversion_curve()  
+                    self.bc_func.x.array[:] = self.photoconversion_curve()
                     self.c__.x.array[:] *= self.comm.allreduce(self.bc_func.x.array.max(), op=MPI.MAX)
                     self.t += self.dt
 
@@ -536,7 +538,7 @@ class TransportSolver:
                 # Update previous timestep solution
                 self.c__.x.array[:] = self.c_.x.array.copy()
                 self.c_.x.array[:] = self.c_h.x.array.copy()
-            
+
                 # Print stuff
                 print(f"Timestep t = {self.t}")
                 max_c = self.comm.allreduce(self.c_h.x.array.max(), op=MPI.MAX)
@@ -545,7 +547,7 @@ class TransportSolver:
                 # Print stuff
                 print("Maximum concentration: ", max_c)
                 print("Minimum concentration: ", min_c)
-                
+
                 total_c = dfx.fem.assemble_scalar(self.total_c)
                 total_c = self.comm.allreduce(total_c, op=MPI.SUM)
                 print(f"Total concentration: {total_c:.2e}")
@@ -558,11 +560,11 @@ class TransportSolver:
 
                 if self.write_checkpoint:
                     self.write_time += 1
-                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time)
-                
+                    a4d.write_function(u=self.c_h, filename=self.checkpoint_filename, time=self.write_time, **IO)
+
                 if self.write_snapshot_checkpoint and True in np.isclose(self.t, self.snapshot_times):
                     record_period_index = np.where(np.isclose(self.t, self.snapshot_times)==True)[0][0]
-                    a4d.write_function(u=self.c_h, filename=self.snapshot_filename, time=self.record_periods[record_period_index])
+                    a4d.write_function(u=self.c_h, filename=self.snapshot_filename, time=self.record_periods[record_period_index], **IO)
 
                 if self.write_data:
                     # Calculate mean concentrations and store them in arrays
@@ -571,7 +573,7 @@ class TransportSolver:
                         if j==3:
                             # ROI 4 needs to add integrals from regions 1, 2 and 3
                             self.c_hat_arrays[i, j] += self.c_hat_arrays[i, j-1] + self.c_hat_arrays[i, j-2] + self.c_hat_arrays[i, j-3]
-                    
+
                     idx_set = np.where(self.c_h.x.array > self.c_bar_threshold)[0] # Index to dofs of f_k that are above the threshold
                     below = np.where(self.t_hat.x.array == -1)[0] # Index to dofs of t_hat that have not yet been assigned a time
                     above_idx = np.intersect1d(idx_set, below) # The intersection of the above two, which are the dofs where t_hat should be assigned as current timestep
@@ -586,10 +588,11 @@ class TransportSolver:
             # Save concentration arrays to file
             with open(self.data_output_dir + "c_hats.npy", "w+b") as c_means_file:
                 np.save(c_means_file, self.c_hat_arrays)
-            
+
             # Write output of t_hat (times to threshold)
             with dfx.io.VTXWriter(self.comm, self.output_dir+"t_hat.bp", [self.t_hat], "BP4") as vtx: vtx.write(0) # VTX file (for visualization)
-            a4d.write_function_on_input_mesh(filename=self.output_dir+"t_hat", u=self.t_hat, mode=adios2.bindings.Mode.Write, name="t_hat") # Checkpoint file (can be reloaded later)
+            a4d.write_function_on_input_mesh(filename=self.output_dir+"t_hat", u=self.t_hat,
+                                 mode=a4d.FileMode.write, name="t_hat", **IO)
 
         if self.write_output_xdmf: self.xdmf_c.close()
         if self.write_output_vtx: self.vtx_c.close()
@@ -601,15 +604,15 @@ if __name__ == "__main__":
     # B = cardiac-induced/no-cilia
     # C = cilia+cardiac (baseline)
 
-    model_version = "C" 
+    model_version = "C"
     write_data = False # Write ROI mean concentrations as numpy data
-    write_output_vtx = False # Write VTX output file
+    write_output_vtx = True # Write VTX output file
     write_output_xdmf = False # Write XDMF output file
-    write_checkpoint  = False # Write DOLFINx fem function concentration checkpoints
-    write_snapshot_checkpoint = False # Write checkpoints at specific periods defined in class
+    write_checkpoint  = True # Write DOLFINx fem function concentration checkpoints
+    write_snapshot_checkpoint = True # Write checkpoints at specific periods defined in class
     use_direct_solver = False # Use a direct or iterative solver
     k = 2 # DG element polynomial degree
-    
+
     # Molecule options:
     # D1 = Extracellular vesicles (radius 150 nm)
     # D2 = Starmaker + Green Fluorescent Protein
@@ -651,11 +654,11 @@ if __name__ == "__main__":
         cilia_string = "rm_ventral"
     else:
         raise ValueError("Error in cilia modification scenario input. Choose an integer in the interval [0, 3].")
-    
+
     # Temporal parameters
     f = 2.22         # Cardiac frequency [Hz]
     period = 1 / f   # Cardiac period [s]
-    T  = 1900*period # Simulation end time
+    T  = 10*period # Simulation end time (1900 periods before)
     period_partition = 20
     dt = period / period_partition # Timestep size [s]
     print("Transport simulation information:")
@@ -673,7 +676,7 @@ if __name__ == "__main__":
                                     mesh_version=mesh_version,
                                     T=T, dt=dt, period=period,
                                     molecule=molecule,
-                                    element_degree=k, 
+                                    element_degree=k,
                                     write_data=write_data,
                                     write_output_vtx=write_output_vtx,
                                     write_output_xdmf=write_output_xdmf,

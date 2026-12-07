@@ -19,7 +19,7 @@ colors   = loadmat(data_dir+"colors")['color'] # The colors used for plotting
 control = loadmat(data_dir+"control_data")['control'] # The control fish cohort photoconversion data
 mutant  = loadmat(data_dir+"mutant_data")['mut'] # The mutant fish cohort photoconversion data
 tt_control = loadmat(data_dir+"tt_control")['tt_control'][0][0] # Time-to-threshold data for the control cohort
-tt_mutant  = loadmat(data_dir+"tt_mutant")['tt_mutant'][0][0] # Time-to-threshold data for the mutant cohort 
+tt_mutant  = loadmat(data_dir+"tt_mutant")['tt_mutant'][0][0] # Time-to-threshold data for the mutant cohort
 fps = metadata['metadata'][0][0][2][0][0] # Extract fps from metadata
 
 # Plotting style
@@ -59,7 +59,7 @@ ax1.set_ylabel(r"Fluoresc. intensity change $\Delta F$ [-]", fontsize=60, labelp
 leg = ax1.legend(loc='upper left', fontsize=45, frameon=True, fancybox=False, edgecolor='k',
            ncols=len(ROI_idx),
            handlelength=1.2, borderpad=0.4, columnspacing=0.6, handletextpad=0.5)
-           
+
 # Increase the line width in the legend
 for line in leg.get_lines():
     line.set_linewidth(10.0)

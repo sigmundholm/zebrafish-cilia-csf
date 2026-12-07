@@ -3,7 +3,7 @@ import time
 
 import numpy         as np
 import dolfinx       as dfx
-import adios4dolfinx as a4d
+import io4dolfinx as a4d
 
 from sys       import argv
 from ufl       import div, dot, inner, sym, grad, avg
@@ -11,12 +11,15 @@ from mpi4py    import MPI
 from pathlib   import Path
 from petsc4py  import PETSc
 from basix.ufl import element, mixed_element
-from dolfinx.fem.petsc import assemble_matrix, _assemble_vector_vec, set_bc, apply_lifting, create_vector
+from dolfinx.fem.petsc import assemble_matrix, assemble_vector, set_bc, apply_lifting, create_vector
 
 from utilities.mesh                 import mark_facets
 from utilities.forcing_expressions  import OscillatoryPressure
 
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
+
 print = PETSc.Sys.Print
+
 
 # Set compiler options for runtime optimization
 cache_dir = f"{str(Path.cwd())}/.cache"
@@ -37,7 +40,7 @@ SLIP                 = 9 # The free-slip facets of the boundary
 
 # Operators
 # NOTE: these are the jump operators from Krauss, Zikatonov paper.
-# Jump is just a difference and it preserves the rank 
+# Jump is just a difference and it preserves the rank
 Jump = lambda arg: arg("+") - arg("-")
 
 # Average uses dot with normal and AGAIN MINUS; it reduces the rank
@@ -89,43 +92,43 @@ class FlowSolver:
         ----------
         mesh : dfx.mesh.Mesh
             Computational mesh.
-        
+
         ft : dfx.mesh.MeshTags
             Facet tags for the mesh.
-        
-        
+
+
         model_version : str
             The problem setup considered, either model A, B or C.
                 - Model A: only cilia forces
                 - Model B: only cardiac forces
                 - Model C: cilia and cardiac forces, i.e. A+B
-        
+
         mesh_version : str
             The mesh version used, as specified by the mesh filename prefix.
-        
+
         T : float
             Simulation end time in seconds.
-        
+
         dt : float
             Timestep size in seconds.
-        
+
         cilia_scenario : int
             Specifies cilia populations to use:
                 - 0 : original
                 - 1 : remove telencephalic (anterior) cilia
                 - 2 : remove dorsal diencephalic (middle) cilia
                 - 3 : remove ventral diencephalic (middle) cilia
-        
+
         write_output : bool
             Write velocity to VTX file if True.
-        
+
         write_checkpoint : bool
-            Write velocity to adios4dolfinx checkpoint file if True. 
-        
+            Write velocity to io4dolfinx checkpoint file if True.
+
         use_direct_solver : bool
             Use a direct solver if True, else use an iterative solver.
         """
-        
+
         self.mesh = mesh
         self.comm = mesh.comm # MPI communicator
         self.ft = ft
@@ -140,16 +143,16 @@ class FlowSolver:
 
     def stabilization(self, u: ufl.Coefficient, v: ufl.Coefficient, consistent: bool=True):
         """ Displacement/Flux Stabilization term from Krauss et al paper.
-            DOI: https://doi.org/10.1007/s00211-015-0712-y 
+            DOI: https://doi.org/10.1007/s00211-015-0712-y
 
         Parameters
         ----------
         u : ufl.Coefficient
             The finite element trial function.
-        
+
         v : ufl.Coefficient
             The finite element test function.
-        
+
         consistent : bool
             Add symmetric gradient terms to the form if True.
 
@@ -174,7 +177,7 @@ class FlowSolver:
         """ Assemble the right-hand side vector of the linear system. """
 
         with self.b.localForm() as loc: loc.set(0) # Zero-out previous entries
-        _assemble_vector_vec(self.b, self.L_cpp) # Assemble the vector
+        assemble_vector(self.b, self.L_cpp) # Assemble the vector
         apply_lifting(self.b, [self.a_cpp], bcs=[self.bcs]) # Apply lifting of boundary conditions
         self.b.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE) # Ghost update, receive
         set_bc(self.b, bcs=self.bcs) # Set the boundary conditions in the vector
@@ -189,22 +192,22 @@ class FlowSolver:
                                     )
                                 )
 
-            # Return the integral accumulated across procs                                
+            # Return the integral accumulated across procs
             return self.comm.allreduce(force, op=MPI.SUM)
 
     def post_process(self):
-        """ Perform post processing of the numerical solution of the CSF velocity: 
-        
+        """ Perform post processing of the numerical solution of the CSF velocity:
+
         Prints the maximum and minimum values and the L2 norm of
-        the divergence of the velocity field. 
-        
+        the divergence of the velocity field.
+
         Calculates tangential forces in the different cilia regions and prints the values.
-        
+
         """
 
         # Calculate the minimum and maximum values of the normal velocity component on the mesh boundary
         DG0 = dfx.fem.functionspace(self.mesh, element("DG", self.mesh.basix_cell(), 0))
-        div_u_expr = dfx.fem.Expression(div(self.uh_out), DG0.element.interpolation_points()) # The velocity component normal to the boundary
+        div_u_expr = dfx.fem.Expression(div(self.uh_out), DG0.element.interpolation_points) # The velocity component normal to the boundary
         div_u = dfx.fem.Function(DG0)
         div_u.interpolate(div_u_expr)
         div_u_min = div_u.x.array[np.invert(np.isnan(div_u.x.array))].min()
@@ -221,20 +224,20 @@ class FlowSolver:
         div_u_min = self.mesh.comm.allreduce(div_u_min, op=MPI.MIN)
         div_u_max = self.mesh.comm.allreduce(div_u_max, op=MPI.MAX)
         div_u_L2 = self.mesh.comm.allreduce(div_u_L2, op=MPI.SUM)
-        
+
         # Print
         print(f"Divergence min: {div_u_min:.2e}")
-        print(f"Divergence max: {div_u_max:.2e}")        
+        print(f"Divergence max: {div_u_max:.2e}")
         print(f"Divergence L2 norm: {div_u_L2:.2e}")
-        
+
         if self.model_version in ["A", "C"]:
-            n  = ufl.FacetNormal(self.mesh) # The facet normal of the mesh
-            dorsal_force    = self.calculate_tangential_force(self.tangent_traction_dorsal(n), MIDDLE_DORSAL_CILIA)
-            ventral_force   = self.calculate_tangential_force(self.tangent_traction_ventral(n), MIDDLE_VENTRAL_CILIA)
-            anterior1_force = self.calculate_tangential_force(self.tangent_traction_anterior1(n), ANTERIOR_CILIA1)
-            anterior2_force = self.calculate_tangential_force(self.tangent_traction_anterior2(n), ANTERIOR_CILIA2)
-        
-            anterior_force = anterior1_force+anterior2_force                                                                    
+            # n  = ufl.FacetNormal(self.mesh) # The facet normal of the mesh
+            dorsal_force    = self.calculate_tangential_force(self.tangent_traction_dorsal, MIDDLE_DORSAL_CILIA)
+            ventral_force   = self.calculate_tangential_force(self.tangent_traction_ventral, MIDDLE_VENTRAL_CILIA)
+            anterior1_force = self.calculate_tangential_force(self.tangent_traction_anterior1, ANTERIOR_CILIA1)
+            anterior2_force = self.calculate_tangential_force(self.tangent_traction_anterior2, ANTERIOR_CILIA2)
+
+            anterior_force = anterior1_force+anterior2_force
             print("Tangential cilia forces:")
             print(f"Dorsal: {dorsal_force}")
             print(f"Ventral: {ventral_force}")
@@ -243,7 +246,7 @@ class FlowSolver:
 
     def setup(self):
         """ Set up the discrete variational problem of the Stokes equations,
-            discretized with Brezzi-Douglas-Marini (velocity) and 
+            discretized with Brezzi-Douglas-Marini (velocity) and
             Discontinuous Galerkin (pressure) elements. """
 
         # Define mesh and some general variables
@@ -272,8 +275,8 @@ class FlowSolver:
 
         # Trial and test functions
         (u, p) = ufl.TrialFunctions(W)
-        (v, q) = ufl.TestFunctions(W)        
-            
+        (v, q) = ufl.TestFunctions(W)
+
         self.u_ = dfx.fem.Function(V) # Velocity at previous timestep
 
         #---------------------------------------------------------------#
@@ -310,7 +313,7 @@ class FlowSolver:
 
         if self.model_version in ["B", "C"]:
             # Add time-derivative term
-            a += rho/deltaT*dot(u, v) * dx 
+            a += rho/deltaT*dot(u, v) * dx
 
             # Pulsatile cardiac motion normal pressure BC on anterior and posterior boundaries
             # Add terms with transpose of velocity gradient to ensure parallel flow at outlets
@@ -318,7 +321,7 @@ class FlowSolver:
 
         #------------LINEAR FORM------------#
         L = 0 # Initialize
-        
+
         if self.model_version == "A": # Only cilia forces
             # Add tangential traction
             if self.cilia_scenario!=1:
@@ -330,7 +333,7 @@ class FlowSolver:
                 L +=  inner(Tangent(v, n), self.tangent_traction_ventral) * ds(MIDDLE_VENTRAL_CILIA)
         elif self.model_version=="B": # Only pulsatile cardiac motion
             # Add time-derivative term
-            L += rho/deltaT*dot(self.u_, v) * dx 
+            L += rho/deltaT*dot(self.u_, v) * dx
 
             # Create pressure BC expression and interpolate it into a finite element function
             self.p_bc_expr = OscillatoryPressure(A=self.A_pressure, f=self.freq)
@@ -338,7 +341,7 @@ class FlowSolver:
             self.p_bc.interpolate(self.p_bc_expr)
 
             # Add pressure term to the RHS
-            L += inner(self.p_bc*n, v) * ds(ANTERIOR_PRESSURE) 
+            L += inner(self.p_bc*n, v) * ds(ANTERIOR_PRESSURE)
 
         elif self.model_version=="C": # Cilia forces + pulsatile cardiac motion
             # Add time-derivative term
@@ -365,15 +368,15 @@ class FlowSolver:
         # Impose impermeability boundary condition strongly #
         #---------------------------------------------------#
         # Create facet-cell connectivity
-        mesh.topology.create_connectivity(mesh.topology.dim-1, mesh.topology.dim) 
-        
+        mesh.topology.create_connectivity(mesh.topology.dim-1, mesh.topology.dim)
+
         # Get the facets of the slip boundary
         imperm_bdry = np.concatenate((self.ft.find(ANTERIOR_CILIA1),
                                       self.ft.find(ANTERIOR_CILIA2),
                                       self.ft.find(MIDDLE_DORSAL_CILIA),
                                       self.ft.find(MIDDLE_VENTRAL_CILIA),
                                       self.ft.find(SLIP)))
-        
+
         # Get the slip boundary dofs, create a BC function and BC object
         u_bc_dofs = dfx.fem.locate_dofs_topological((W.sub(0), V), mesh.topology.dim-1, imperm_bdry)
         self.u_bc_func = dfx.fem.Function(V) # Velocity function with zero velocity -> yields zero normal flow
@@ -387,7 +390,7 @@ class FlowSolver:
         # Assemble system matrix and create RHS vector
         A = assemble_matrix(self.a_cpp, self.bcs)
         A.assemble()
-        self.b = create_vector(self.L_cpp)
+        self.b = create_vector(W)
 
         #------------------------------------#
         #------------SOLVER SETUP------------#
@@ -396,13 +399,13 @@ class FlowSolver:
             # Assemble preconditioner matrix
             a_prec = (2*self.mu*inner(eps(u), eps(v))*dx
                             + (1/self.mu)*inner(p, q)*dx)
-            
+
             # Account for HDiv
             a_prec += self.stabilization(u, v, consistent=False)
             a_prec_cpp = dfx.fem.form(a_prec, jit_options=jit_parameters)
             B = assemble_matrix(a_prec_cpp, self.bcs)
             B.assemble()
-        
+
         if self.model_version=="A": # Singular weak formulation
             # Create nullspace vector, nullspace=set of all constants
             ns_vec = A.createVecLeft()
@@ -411,14 +414,14 @@ class FlowSolver:
             ns_vec.assemble()
             ns_vec.normalize()
             nullspace = PETSc.NullSpace().create(vectors=[ns_vec], comm=mesh.comm)
-            
+
             # Check that the nullspace created is actually the nullspace of A
-            assert(nullspace.test(A)) 
+            assert(nullspace.test(A))
 
             # Set the nullspace of the system matrix
             A.setNullSpace(nullspace)
             if not self.use_direct_solver: A.setNearNullSpace(nullspace)
-            
+
             # Assemble RHS vector b and orthogonalize it w.r.t. the nullspace
             self.assemble_RHS_vector()
             nullspace.remove(self.b)
@@ -437,14 +440,14 @@ class FlowSolver:
             self.ksp.setOperators(A, B)
             opts = PETSc.Options()
             opts.setValue("ksp_type", "minres")
-            opts.setValue("ksp_rtol", 1E-12) # Important with high tolerance to achieve low div(u_h)               
+            opts.setValue("ksp_rtol", 1E-12) # Important with high tolerance to achieve low div(u_h)
             opts.setValue("ksp_view", None)
-            opts.setValue("ksp_monitor_true_residual", None)                
+            opts.setValue("ksp_monitor_true_residual", None)
             opts.setValue("ksp_converged_reason", None)
             opts.setValue("fieldsplit_0_ksp_type", "preonly")
             opts.setValue("fieldsplit_0_pc_type", "lu")
             opts.setValue("fieldsplit_1_ksp_type", "preonly")
-            opts.setValue("fieldsplit_1_pc_type", "lu")           
+            opts.setValue("fieldsplit_1_pc_type", "lu")
 
             # Configure preconditioner with fieldsplit method
             pc = self.ksp.getPC()
@@ -458,7 +461,7 @@ class FlowSolver:
 
             # Set field split index sets
             pc.setFieldSplitIS(("0", is_V), ("1", is_Q))
-            pc.setFieldSplitType(PETSc.PC.CompositeType.ADDITIVE) 
+            pc.setFieldSplitType(PETSc.PC.CompositeType.ADDITIVE)
 
             # Finalize setup
             self.ksp.setUp()
@@ -476,21 +479,21 @@ class FlowSolver:
         if self.write_output: # Write velocity to VTX file
             # Create output filenames based on the formulation used
             self.u_out_str = f"../output/flow/velocity_mesh={self.mesh_version}_model={self.model_version}_ciliaScenario={self.cilia_strings[self.cilia_scenario]}_dt={self.dt:.4g}.bp"
-            
+
             # Create velocity output file and write the initial velocity field to the output file
-            self.vtx_u = dfx.io.VTXWriter(mesh.comm, self.u_out_str, [self.uh_out], "BP4") 
+            self.vtx_u = dfx.io.VTXWriter(mesh.comm, self.u_out_str, [self.uh_out], "BP4")
             self.vtx_u.write(0)
 
             print(f"Writing output to: {self.u_out_str}")
 
-        if self.write_checkpoint: # Write velocity checkpoints to adios4dolfinx file
+        if self.write_checkpoint: # Write velocity checkpoints to io4dolfinx file
             self.checkpoint_fname = f"../output/flow/checkpoints/velocity_mesh={self.mesh_version}_model={self.model_version}_ciliaScenario={self.cilia_strings[self.cilia_scenario]}_dt={self.dt:.4g}"
-            
+
             # Write mesh and initial velocity field to the checkpoint file
-            a4d.write_mesh(filename=self.checkpoint_fname, mesh=self.mesh, engine="BP4")
-            a4d.write_meshtags(filename=self.checkpoint_fname, mesh=self.mesh, meshtags=self.ft, meshtag_name="ft")
-            a4d.write_function(filename=self.checkpoint_fname, u=self.uh_out, engine="BP4", time=self.write_time)
-            
+            a4d.write_mesh(filename=self.checkpoint_fname, mesh=self.mesh, **IO)
+            a4d.write_meshtags(filename=self.checkpoint_fname, mesh=self.mesh, meshtags=self.ft, meshtag_name="ft", **IO)
+            a4d.write_function(filename=self.checkpoint_fname, u=self.uh_out, **IO, time=self.write_time)
+
             print(f"Writing checkpoints to {self.checkpoint_fname}")
 
         # Calculate and store volume
@@ -501,7 +504,7 @@ class FlowSolver:
         """ Solve the discretized Stokes equations. """
 
         if self.model_version=="A": # The velocity field is a steady state solution => no timeloop
-            # Perform linear solve 
+            # Perform linear solve
             tic = time.perf_counter()
             self.ksp.solve(self.b, self.wh.x.petsc_vec)
             print(f"Solved linear system in {time.perf_counter() - tic:.2f} seconds.")
@@ -510,12 +513,12 @@ class FlowSolver:
             self.wh.x.scatter_forward()
 
             # Store solution and interpolate solution into output function
-            self.u_.x.array[:] = self.wh.sub(0).collapse().x.array.copy()    
+            self.u_.x.array[:] = self.wh.sub(0).collapse().x.array.copy()
             self.uh_out.interpolate(self.u_)
-            
+
             # Write output
             if self.write_output: self.vtx_u.write(t=0)
-            if self.write_checkpoint: a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, engine="BP4")
+            if self.write_checkpoint: a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, **IO)
 
             # Calculate maximum velocity magnitude
             u1 = self.uh_out.sub(0).collapse().x.array
@@ -525,18 +528,18 @@ class FlowSolver:
             self.uh_mag_max = max(self.uh_mag_max, uh_mag.max())
             self.uh_mag_max = self.mesh.comm.allreduce(self.uh_mag_max, op=MPI.MAX)
             print(f"Max velocity magnitude: {self.uh_mag_max}")
-       
+
         else: # Solve the equations for one cardiac period
-            
+
             tic_loop = time.perf_counter() # Timer for the solution timeloop
             t = 0.0 # Initial time
             u_mag_means = [] # Initialize list to store mean velocities
 
             print("\n#-------------Solution timeloop-------------#")
-            
+
             for _ in range(int(self.T / self.dt)):
                 # Increment time and print current time
-                t += dt 
+                t += dt
                 print(f"\n#------------------------------#\n Time t={t}")
 
                 # Update cardiac motion boundary condition
@@ -564,12 +567,12 @@ class FlowSolver:
                 # Store solution and interpolate solution into output function
                 self.u_.x.array[:] = self.wh.sub(0).collapse().x.array.copy()
                 self.uh_out.interpolate(self.u_)
-                
+
                 # Write output
                 if self.write_output: self.vtx_u.write(t=t)
                 if self.write_checkpoint:
                     self.write_time += 1 # Increment checkpoint time index
-                    a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, engine="BP4", time=self.write_time)
+                    a4d.write_function(u=self.uh_out, filename=self.checkpoint_fname, **IO, time=self.write_time)
 
                 # Calculate maximum velocity magnitude
                 uh = self.uh_out
@@ -584,17 +587,17 @@ class FlowSolver:
                 u_mag_int = dfx.fem.assemble_scalar(dfx.fem.form(inner(uh, uh)*self.dx))
                 u_mag_int = self.comm.allreduce(u_mag_int, op=MPI.SUM)
                 u_mag_mean = np.sqrt(1/self.vol*u_mag_int)
-                u_mag_means.append(u_mag_mean)                
-                
+                u_mag_means.append(u_mag_mean)
+
             print(f"Total solution loop time: {time.perf_counter() - tic_loop:.2f} seconds.")
-        
+
         # Solution of linear system done -> print quantities and close output file
         print(f"Maximum velocity magnitude: {self.uh_mag_max}")
 
         if self.model_version in ["B", "C"]: # Print time-averaged velocity magnitude
             u_mag_mean = np.sum(u_mag_means)/period_partition
             print(f"Time-averaged mean velocity: {u_mag_mean}")
-        
+
         if self.write_output:
             # Close VTX file and write maximum velocity to .txt file
             self.vtx_u.close()
@@ -613,9 +616,9 @@ if __name__ == "__main__":
     T  = 1*period # Simulation end time [s]
     period_partition = 20
     dt = period / period_partition # Timestep size [s]
-    write_output = False # Write velocity field to VTX file if True
-    write_checkpoint = False # Write velocity field checkpoints to adios4dolfinx file if True
-    post_process = False # Check divergence error and calculate forces
+    write_output = True # Write velocity field to VTX file if True
+    write_checkpoint = True # Write velocity field checkpoints to io4dolfinx file if True
+    post_process = True # Check divergence error and calculate forces
 
     # Set mesh version from input
     mesh_version_input = int(argv[1])

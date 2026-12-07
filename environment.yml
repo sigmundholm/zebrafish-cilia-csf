@@ -2,12 +2,12 @@ name: zfish-cilia-csf-env
 channels:
   - conda-forge
 dependencies:
-  - python
-  - fenics-dolfinx
-  - adios4dolfinx
+  - python=3.12
+  - fenics-dolfinx=0.11
+  - io4dolfinx
   - numpy
   - matplotlib
-  - pyvista 
+  - pyvista
   - scipy
   - pandas
   - seaborn

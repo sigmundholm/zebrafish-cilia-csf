@@ -4,12 +4,14 @@ import numpy   as np
 import pandas  as pd
 import dolfinx as dfx
 import colormaps as cm
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 import matplotlib.pyplot as plt
 
 from mpi4py       import MPI
 from scipy.io     import loadmat
 from utilities.mesh import create_ventricle_volumes_meshtags
+
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
 
 # Set matplotlib properties
 plt.rcParams.update({
@@ -49,7 +51,7 @@ output_dir = f'../output/illustrations/'
 
 # Read mesh
 mesh_input_filename = flow_dir+f'velocity_mesh={mesh_version}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
-mesh = a4d.read_mesh(comm=comm, filename=mesh_input_filename, engine='BP4', ghost_mode=gm)
+mesh = a4d.read_mesh(comm=comm, filename=mesh_input_filename, **IO, ghost_mode=gm)
 
 # Create meshtags and calculate ROI volumes
 mt, ROI_tags = create_ventricle_volumes_meshtags(mesh)
@@ -75,10 +77,10 @@ for idx, molecule in enumerate(molecules):
     # Set data filename
     transport_data_filename = transport_dir + \
         f'mesh={mesh_version}_model={model_version}_molecule={molecule}_ciliaScenario={cilia_scenario}_dt={dt:.4g}/data/c_hats.npy'
-    
+
     # Load transport data: c_bars = the total concentration in each ROI
-    with open(transport_data_filename, 'rb') as file: c_bars = np.load(file) 
-    
+    with open(transport_data_filename, 'rb') as file: c_bars = np.load(file)
+
 
     # Scale the total concentrations in the ROIs by the volume of the respective ROI
     for i in ROI_tags: c_bars[:, i-1] /= volumes[i-1]
@@ -97,10 +99,10 @@ for idx, molecule in enumerate(molecules):
     fig_num += 1
 
     [ax.plot(times, c_bars[:, i-1], label=f'ROI {i}', color=colors[i-1], linewidth=lw) for i in ROI_tags]
-    
+
     ax.set_xlabel("Time [s]", fontsize=60, labelpad=25)
-    if molecule=='D1': 
-        # Add legend 
+    if molecule=='D1':
+        # Add legend
         ax.legend(loc='best', fontsize=50, frameon=True, fancybox=False, edgecolor='k')
     # Add y-axis label
     ax.set_ylabel(r"Mean concentration $\overline{c}$ [-]", fontsize=60, labelpad=25)
@@ -112,7 +114,7 @@ for idx, molecule in enumerate(molecules):
     # Calculate times to threshold
     t_hat_arr = np.array([0]*len(ROI_tags), dtype=np.float64)
     # define the first time-instant where c_threshold is exceeded
-    # as the "time to reach threshold" 
+    # as the "time to reach threshold"
     for j in ROI_tags:
         if j in [1, 2, 3, 4]:
             c_threshold = c_threshold1

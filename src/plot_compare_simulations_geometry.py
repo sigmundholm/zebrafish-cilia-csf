@@ -3,19 +3,21 @@ import ufl
 import numpy   as np
 import pandas  as pd
 import dolfinx as dfx
-import adios4dolfinx     as a4d
+import io4dolfinx     as a4d
 import matplotlib.pyplot as plt
 
 from mpi4py       import MPI
 from utilities.mesh import create_ventricle_volumes_meshtags
 
+IO = dict(backend="adios2", backend_args={"engine": "BP4"})
+
 """
 Plot and compare results for the original ventricles mesh and the (more) shrunk ventricles mesh. The original ventricles mesh
 is based on the initial surface geometry retrieved from the Jurisch-Yaksi lab, the shrunk versions are the original mesh
-modified using the "shrink" mesh modifier in Blender. 
+modified using the "shrink" mesh modifier in Blender.
 
 Three different regions of the mesh were modified, and four modified meshes are considered:
-    - fore-shrunk: a mesh with shrinkage of the connection between the telencephalic ventricle and the diencephalic ventricle 
+    - fore-shrunk: a mesh with shrinkage of the connection between the telencephalic ventricle and the diencephalic ventricle
     - middle-shrunk: a mesh with shrinkage of the diencephalic ventricle in the lateral direction (shrinkage along y-axis of mesh)
     - fore-shrunk: a mesh with shrinkage of the connection between the diencephalic ventricle and the rhombencephalic ventricle
     - fore+middle+hind shrunk: a mesh with all the three modifications outlined above performed
@@ -50,11 +52,11 @@ mesh2_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions
 mesh3_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions[2]}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
 mesh4_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions[3]}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
 mesh5_input_filename = f'../output/flow/checkpoints/velocity_mesh={mesh_versions[4]}_model={model_version}_ciliaScenario={cilia_scenario}_dt={dt:.4g}'
-mesh1 = a4d.read_mesh(comm=comm, filename=mesh1_input_filename, engine="BP4", ghost_mode=gm)
-mesh2 = a4d.read_mesh(comm=comm, filename=mesh2_input_filename, engine="BP4", ghost_mode=gm)
-mesh3 = a4d.read_mesh(comm=comm, filename=mesh3_input_filename, engine="BP4", ghost_mode=gm)
-mesh4 = a4d.read_mesh(comm=comm, filename=mesh4_input_filename, engine="BP4", ghost_mode=gm)
-mesh5 = a4d.read_mesh(comm=comm, filename=mesh5_input_filename, engine="BP4", ghost_mode=gm)
+mesh1 = a4d.read_mesh(comm=comm, filename=mesh1_input_filename, **IO, ghost_mode=gm)
+mesh2 = a4d.read_mesh(comm=comm, filename=mesh2_input_filename, **IO, ghost_mode=gm)
+mesh3 = a4d.read_mesh(comm=comm, filename=mesh3_input_filename, **IO, ghost_mode=gm)
+mesh4 = a4d.read_mesh(comm=comm, filename=mesh4_input_filename, **IO, ghost_mode=gm)
+mesh5 = a4d.read_mesh(comm=comm, filename=mesh5_input_filename, **IO, ghost_mode=gm)
 
 #-----------------------------------------------------#
 #----- Create meshtags and calculate ROI volumes -----#
@@ -86,7 +88,7 @@ volumes5 = [comm.allreduce(dfx.fem.assemble_scalar(dfx.fem.form(1*dx5(tag))), op
 
 # Add ROI 1, 2, 3 volumes to ROI 4 volume
 for volume in [volumes1, volumes2, volumes3, volumes4, volumes5]:
-    volume[3] += volume[2]+volume[1]+volume[0] 
+    volume[3] += volume[2]+volume[1]+volume[0]
 
 # Load data c_bar, the total concentration in each ROI
 with open(f'../output/transport/mesh={mesh_versions[0]}_model={model_version}_molecule={molecule}_ciliaScenario={cilia_scenario}_dt={dt:.4g}/data/c_hats.npy', 'rb') as file: c_bar1 = np.load(file)
@@ -129,7 +131,7 @@ for row_idx in range(ax_c.shape[0]):
     for col_idx in range(ax_c.shape[1]):
         tag = ROI_tags[idx]
         ca_c = ax_c[row_idx, col_idx]
-    
+
         ca_c.plot(times, c_bar1[:, idx], color=colors[0], label='Original', linewidth=lw)
         ca_c.plot(times, c_bar2[:, idx], color=colors[1], linestyle='--', marker='o', markevery=2000, label='Anterior-middle constricted', linewidth=lw, markersize=msize)
         ca_c.plot(times, c_bar3[:, idx], color=colors[2], linestyle='--', marker='^', markevery=2000, label='Middle shrunk', linewidth=lw, markersize=msize)
@@ -139,8 +141,8 @@ for row_idx in range(ax_c.shape[0]):
         ca_c.set_title(f'ROI {tag}', fontsize=28, pad=1.5)
         ca_c.set_xticks([0, 250, 500, 750])
         ca_c.tick_params(labelsize=30)
-        
-        if col_idx==0: ca_c.set_ylabel(r"Mean concentration $\overline{c}$ [-]", fontsize=32, labelpad=15)    
+
+        if col_idx==0: ca_c.set_ylabel(r"Mean concentration $\overline{c}$ [-]", fontsize=32, labelpad=15)
         if row_idx==(ax_c.shape[0]-1): ca_c.set_xlabel("Time [s]", fontsize=35, labelpad=20)
         if tag==1: ca_c.legend(loc='lower right', fontsize=22, frameon=True, fancybox=False, edgecolor='k')
 

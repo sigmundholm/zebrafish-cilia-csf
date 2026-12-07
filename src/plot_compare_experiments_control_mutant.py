@@ -21,7 +21,7 @@ colors   = loadmat(data_dir+"colors")['color'] # The colors used for plotting
 control = loadmat(data_dir+"control_data")['control'] # The control fish cohort photoconversion data
 mutant  = loadmat(data_dir+"mutant_data")['mut'] # The mutant fish cohort photoconversion data
 ttt_control = loadmat(data_dir+"tt_control")['tt_control'][0][0] # Time-to-threshold data for the control cohort
-ttt_mutant  = loadmat(data_dir+"tt_mutant")['tt_mutant'][0][0] # Time-to-threshold data for the mutant cohort 
+ttt_mutant  = loadmat(data_dir+"tt_mutant")['tt_mutant'][0][0] # Time-to-threshold data for the mutant cohort
 fps = metadata['metadata'][0][0][2][0][0] # Extract fps from metadata
 ROI_tags = [1, 2, 3, 4, 5, 6]
 
@@ -75,7 +75,7 @@ for idx, tag in enumerate(ROI_tags):
     ca_dff.set_xticks([0, 250, 500, 750])
     ca_dff.tick_params(labelsize=36)
     if col_idx==0: ca_dff.set_ylabel(r"$\Delta F$ [-]", fontsize=40, labelpad=25)
-    if row_idx==(ax_dff.shape[0]-1): ca_dff.set_xlabel("Time [s]", fontsize=40, labelpad=25)    
+    if row_idx==(ax_dff.shape[0]-1): ca_dff.set_xlabel("Time [s]", fontsize=40, labelpad=25)
 
     # Plot time to threshold
     df = pd.DataFrame(index=range(df_control.shape[0]), columns=['control', 'mutant'])
@@ -89,7 +89,7 @@ for idx, tag in enumerate(ROI_tags):
     # Overlay a violin plot with horizontal lines at each marker
     sns.violinplot(data=df, x=0.15, y='control', inner=None, width=0.5, density_norm='width', cut=0, color=colors[0], alpha=0.25, ax=ca_ttt)
     sns.violinplot(data=df, x=0.85, y='mutant', inner=None, width=0.5, density_norm='width', cut=0, color=colors[1], alpha=0.25, ax=ca_ttt)
-    
+
     # Plot horizontal line at means
     control_mean = df['control'].mean()
     mutant_mean = df['mutant'].mean()
@@ -102,7 +102,7 @@ for idx, tag in enumerate(ROI_tags):
     # This test compares the control and mutant data and tests if they are from the same population
     _, p_value = mannwhitneyu(x=df['control'].values, y=df['mutant'].dropna().values, alternative='two-sided')
     ca_ttt.text(0.05, 0.95, f'$p$={p_value:.4f}', transform=ca_ttt.transAxes, fontsize=32, verticalalignment='top')
-    
+
     ca_ttt.tick_params(axis='y', labelsize=36)
     ca_ttt.tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
     ca_ttt.set_ylabel("Time [s]", fontsize=0)

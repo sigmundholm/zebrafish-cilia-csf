@@ -8,9 +8,9 @@ from petsc4py  import PETSc
 from basix.ufl import element
 
 def nonmatching_mesh_interpolation(mesh0: dfx.mesh.Mesh,
-                                   mesh1: dfx.mesh.Mesh, 
-                                   u: dfx.fem.Function, 
-                                   vector: bool=False, 
+                                   mesh1: dfx.mesh.Mesh,
+                                   u: dfx.fem.Function,
+                                   vector: bool=False,
                                    write_output: bool=False,
                                    xtype=np.float64):
     """ Interpolate the function u onto a rectangular slice that lies in the yz-plane.
@@ -51,13 +51,13 @@ def nonmatching_mesh_interpolation(mesh0: dfx.mesh.Mesh,
     u1 = dfx.fem.Function(V1, dtype=xtype)
     u1.interpolate_nonmatching(u, cells, interpolation_data=interpolation_data)
     u1.x.scatter_forward()
-    
+
     if write_output:
         # Write the functions to file to visualize
         string = "_vector" if vector else "_scalar"
         with dfx.io.VTXWriter(mesh1.comm, f"2D_function{string}.bp", [u1], "BP4") as vtx:
             vtx.write(0)
-        
+
         with dfx.io.VTXWriter(mesh0.comm, f"3D_function{string}.bp", [u], "BP4") as vtx:
             vtx.write(0)
 
@@ -104,14 +104,14 @@ def calc_error_L2(u_approx: dfx.fem.Function, u_exact: dfx.fem.Function, dX: ufl
         mesh   = u_approx.function_space.mesh
         if vector_elements:
             # Create higher-order function space based on vector elements
-            W = dfx.fem.functionspace(mesh, element(family=family, 
+            W = dfx.fem.functionspace(mesh, element(family=family,
                                                     degree=(degree+degree_raise),
                                                     cell=mesh.basix_cell(),
                                                     shape=(mesh.geometry.dim,)))
         else:
             # Create higher-order funciton space based on finite elements
             W = dfx.fem.functionspace(mesh, (family, degree + degree_raise))
-            
+
         # Interpolate the approximate solution into the refined space
         u_W = dfx.fem.Function(W)
         u_W.interpolate(u_approx)
@@ -121,11 +121,11 @@ def calc_error_L2(u_approx: dfx.fem.Function, u_exact: dfx.fem.Function, dX: ufl
         u_exact_W = dfx.fem.Function(W)
 
         if isinstance(u_exact, ufl.core.expr.Expr):
-            u_expr = dfx.fem.Expression(u_exact, W.element.interpolation_points())
+            u_expr = dfx.fem.Expression(u_exact, W.element.interpolation_points)
             u_exact_W.interpolate(u_expr)
         else:
             u_exact_W.interpolate(u_exact)
-        
+
         # Compute the error in the higher-order function space
         e_W = dfx.fem.Function(W)
         e_W.x.array[:] = u_W.x.array - u_exact_W.x.array
@@ -165,17 +165,17 @@ def calc_error_H1(u_approx: dfx.fem.Function, u_exact: dfx.fem.Function, dX: ufl
         degree = u_approx.ufl_element().degree
         family = u_approx.ufl_element().family_name
         mesh   = u_approx.function_space.mesh
-        
+
         if vector_elements:
             # Create higher-order function space based on vector elements
-            W = dfx.fem.functionspace(mesh, element(family=family, 
+            W = dfx.fem.functionspace(mesh, element(family=family,
                                                     degree=(degree+degree_raise),
                                                     cell=mesh.basix_cell(),
                                                     shape=(mesh.geometry.dim,)))
         else:
             # Create higher-order funciton space based on finite elements
             W = dfx.fem.functionspace(mesh, (family, degree+degree_raise))
-            
+
         # Interpolate the approximate solution into the refined space
         u_W = dfx.fem.Function(W)
         u_W.interpolate(u_approx)
@@ -185,15 +185,15 @@ def calc_error_H1(u_approx: dfx.fem.Function, u_exact: dfx.fem.Function, dX: ufl
         u_exact_W = dfx.fem.Function(W)
 
         if isinstance(u_exact, ufl.core.expr.Expr):
-            u_expr = dfx.fem.Expression(u_exact, W.element.interpolation_points())
+            u_expr = dfx.fem.Expression(u_exact, W.element.interpolation_points)
             u_exact_W.interpolate(u_expr)
         else:
             u_exact_W.interpolate(u_exact)
-        
+
         # Compute the error in the higher-order function space
         e_W = dfx.fem.Function(W)
         e_W.x.array[:] = u_W.x.array - u_exact_W.x.array
-        
+
         # Integrate the error
         error        = dfx.fem.form(ufl.inner(ufl.grad(e_W), ufl.grad(e_W)) * dX)
         error_local  = dfx.fem.assemble_scalar(error)
@@ -229,17 +229,17 @@ def calc_error_Hdiv(u_approx: dfx.fem.Function, u_exact: dfx.fem.Function, dX: u
         degree = u_approx.ufl_element().degree
         family = u_approx.ufl_element().family_name
         mesh   = u_approx.function_space.mesh
-        
+
         if vector_elements:
             # Create higher-order function space based on vector elements
-            W = dfx.fem.functionspace(mesh, element(family=family, 
+            W = dfx.fem.functionspace(mesh, element(family=family,
                                                     degree=(degree+degree_raise),
                                                     cell=mesh.basix_cell(),
                                                     shape=(mesh.geometry.dim,)))
         else:
             # Create higher-order funciton space based on finite elements
             W = dfx.fem.functionspace(mesh, (family, degree+degree_raise))
-            
+
         # Interpolate the approximate solution into the refined space
         u_W = dfx.fem.Function(W)
         u_W.interpolate(u_approx)
@@ -249,17 +249,17 @@ def calc_error_Hdiv(u_approx: dfx.fem.Function, u_exact: dfx.fem.Function, dX: u
         u_exact_W = dfx.fem.Function(W)
 
         if isinstance(u_exact, ufl.core.expr.Expr):
-            u_expr = dfx.fem.Expression(u_exact, W.element.interpolation_points())
+            u_expr = dfx.fem.Expression(u_exact, W.element.interpolation_points)
             u_exact_W.interpolate(u_expr)
         else:
             u_exact_W.interpolate(u_exact)
-        
+
         # Compute the error in the higher-order function space
         e_W = dfx.fem.Function(W)
         e_W.x.array[:] = u_W.x.array - u_exact_W.x.array
-        
+
         # Integrate the error
-        error    = dfx.fem.form(ufl.inner(ufl.div(e_W), ufl.div(e_W)) * dX 
+        error    = dfx.fem.form(ufl.inner(ufl.div(e_W), ufl.div(e_W)) * dX
                               + ufl.inner(e_W, e_W) * dX)
         error_local  = dfx.fem.assemble_scalar(error)
         error_global = mesh.comm.allreduce(error_local, op = MPI.SUM)
@@ -280,7 +280,7 @@ def calc_mean_pressure(mesh, p):
     dx_omega = ufl.Measure("dx", domain = mesh)
     volume   = dfx.fem.assemble_scalar(dfx.fem.form(1 * dx_omega))
     pressure = dfx.fem.assemble_scalar(dfx.fem.form(p * dx_omega))
-    
+
     avg_pressure = pressure / volume
 
     return avg_pressure
@@ -307,7 +307,7 @@ def convert_to_unit_tangential_vector(vec: ufl.Coefficient, n: ufl.FacetNormal):
     vec_tang = tangential_projection(vec, n)
     vec_tang_length = ufl.sqrt(ufl.dot(vec_tang, vec_tang))
     unit_vec_tang = vec_tang / vec_tang_length
-    
+
     return unit_vec_tang
 
 def facet_vector_approximation(V: dfx.fem.FunctionSpace,
@@ -337,7 +337,7 @@ def facet_vector_approximation(V: dfx.fem.FunctionSpace,
     nh    = dfx.fem.Function(V)
     u, v  = ufl.TrialFunction(V), ufl.TestFunction(V)
     ds    = ufl.ds(domain = V.mesh)#, subdomain_data = mt, subdomain_id = mt_id)
-    
+
     if tangent:
         if V.mesh.geometry.dim == 1:
             raise ValueError("Tangent not defined for 1D problem")
@@ -399,7 +399,7 @@ def facet_vector_approximation(V: dfx.fem.FunctionSpace,
     nh.vector.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
     timer.stop()
     u_norm = ufl.sqrt(ufl.inner(nh,nh))
-    nh_normalized = dfx.fem.Expression(ufl.as_vector((nh[0]/u_norm, nh[1]/u_norm, nh[2]/u_norm)), V.element.interpolation_points())
+    nh_normalized = dfx.fem.Expression(ufl.as_vector((nh[0]/u_norm, nh[1]/u_norm, nh[2]/u_norm)), V.element.interpolation_points)
     n_out = dfx.fem.Function(V)
 
     return n_out
