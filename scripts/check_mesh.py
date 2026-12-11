@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 
+import ufl
 import numpy as np
 from mpi4py import MPI
 import dolfinx as dfx
@@ -37,6 +38,15 @@ def check_h(mesh):
     return min_h, max_h
 
 
+def volume_and_area(mesh):
+    """Return the total volume and the boundary surface area of the mesh."""
+    volume = dfx.fem.assemble_scalar(dfx.fem.form(1.0 * ufl.dx(domain=mesh)))
+    area = dfx.fem.assemble_scalar(dfx.fem.form(1.0 * ufl.ds(domain=mesh)))
+    # assemble_scalar returns this process's share; sum over all processes
+    comm = mesh.comm
+    return comm.allreduce(volume, op=MPI.SUM), comm.allreduce(area, op=MPI.SUM)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Check mesh properties.",
@@ -54,6 +64,11 @@ def main():
     print(f" - Minimum cell size (h): {min_h:.6g}")
     print(f" - Maximum cell size (h): {max_h:.6g}")
     print(f" - Ratio of max to min cell size: {max_h/min_h:.6g}")
+
+    volume, area = volume_and_area(mesh)
+    print()
+    print(f" - Volume:       {volume:.6g}")
+    print(f" - Surface area: {area:.6g}")
 
 
 if __name__ == "__main__":
