@@ -28,3 +28,6 @@ media/
 # geometries
 geometries/ventricles/
 geometries/cylinder/
+
+# Blender
+*.blend1
