@@ -10,7 +10,10 @@ def read_mesh(filename: str) -> dfx.mesh.Mesh:
     """Read a mesh from a file and return a DOLFINx mesh object."""
     if filename.endswith(".xdmf"):
         with dfx.io.XDMFFile(MPI.COMM_WORLD, filename, "r") as xdmf:
-            mesh = xdmf.read_mesh(name="Grid")
+            try:
+                mesh = xdmf.read_mesh(name="Grid")
+            except RuntimeError:
+                mesh = xdmf.read_mesh()  # name="Grid")
             return mesh
     else:
         raise ValueError(f"Unsupported file format: {filename}")
@@ -47,8 +50,10 @@ def main():
     print(f"Number of cells in the mesh: {num_cells(mesh)}")
 
     min_h, max_h = check_h(mesh)
-    print(f"Minimum cell size (h): {min_h:.6g}")
-    print(f"Maximum cell size (h): {max_h:.6g}")
+    print("Cell size (h) statistics:")
+    print(f" - Minimum cell size (h): {min_h:.6g}")
+    print(f" - Maximum cell size (h): {max_h:.6g}")
+    print(f" - Ratio of max to min cell size: {max_h/min_h:.6g}")
 
 
 if __name__ == "__main__":
